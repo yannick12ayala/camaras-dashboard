@@ -537,6 +537,11 @@ td.id{cursor:pointer; user-select:none; position:relative}
 td.id:hover{color:var(--accent)}
 td.id .caret{display:inline-block; margin-left:4px; color:var(--muted); font-size:9px; transition:transform .15s}
 td.id.open .caret{transform:rotate(90deg); color:var(--accent)}
+/* Control de avance: la columna ID queda fija al scrollear hacia el costado.
+   Necesita fondo opaco; el encabezado va por encima de las celdas y del resto de los títulos. */
+#tbl > tbody > tr > td.id{position:sticky; left:0; z-index:1; background:var(--surf); box-shadow:inset -1px 0 0 var(--line)}
+#tbl > tbody > tr:hover > td.id{background:var(--line-2)}
+#tbl > thead > tr > th:first-child{left:0; z-index:3; box-shadow:inset -1px 0 0 var(--line)}
 
 /* Fila expandida con el historial
    La tabla principal desborda horizontalmente por sus muchas columnas.
