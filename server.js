@@ -746,7 +746,9 @@ async function handle(req, res) {
           const m2 = value.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
           return !!m2 && +m2[1] > -35.5 && +m2[1] < -33.5 && +m2[2] > -60 && +m2[2] < -58;
         })());
-        if (!/^\d{4}$/.test(id) || !(coordsOk || (allowed[field] && allowed[field].includes(value)))) { rejected.push({ id, field, value }); continue; }
+        // gabNum: corrección del N° de gabinete que manda sobre el Excel; '' = quitar.
+        const gabNumOk = field === 'gabNum' && /^[0-9]{0,6}$/.test(value);
+        if (!/^\d{4}$/.test(id) || !(coordsOk || gabNumOk || (allowed[field] && allowed[field].includes(value)))) { rejected.push({ id, field, value }); continue; }
         const cur = all[id] && all[id][field];
         const prev = cur ? cur.value : null;
         if (cur && prev === value) { same++; continue; }

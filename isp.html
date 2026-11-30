@@ -977,6 +977,9 @@ for(const r of DATA){
   // Corrección de ubicación cargada en el panel (manda sobre el Excel).
   const cfix = window.SERVER_STATUS && window.SERVER_STATUS[r.id] && window.SERVER_STATUS[r.id].coords;
   if (cfix && cfix.value) { r.coord = String(cfix.value); r.coord2 = ''; }
+  // Corrección del N° de gabinete cargada en el panel (manda sobre el Excel).
+  const gfix = window.SERVER_STATUS && window.SERVER_STATUS[r.id] && window.SERVER_STATUS[r.id].gabNum;
+  if (gfix && gfix.value) r.gabNum = String(gfix.value);
   const combo = String(r.coord || '').trim();
   const pair = combo.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
   if (pair) {
@@ -1712,6 +1715,7 @@ async function toggleHistoryRow(idTd) {
       observacion:      'Observación',
       lote:             'Lote',
       isp:              'ISP',
+      gabNum:           'N° de gabinete',
     };
     const rowData = DATA.find(r => r.id === id);
     const ispDelPunto = rowData ? rowData.isp : '';
