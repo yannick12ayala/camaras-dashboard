@@ -2656,6 +2656,7 @@ async function bootstrap() {
       const fL = document.getElementById('fLote');
       if (fL) fL.innerHTML = '<option value="">Todos los lotes</option><option value="Lote 1">Lote 1</option><option value="A adjudicar">A adjudicar</option>';
       const pm = document.getElementById('pmIsp'); if (pm) pm.style.display = 'none';
+      const oc = document.getElementById('ocIsp'); if (oc) oc.style.display = 'none';
       const rb0 = document.querySelector('.ro-banner');
       if (rb0) rb0.innerHTML = '🏢 <b>Usuario ' + window.USER_ISP + ':</b> ves solo tus puntos. Podés cambiar <b>Postes, Gabinete, Energizado, Conectividad ISP y N° de servicio</b>, cargar <b>fotos</b> y <b>observaciones</b> y enviar <b>Cambio de estado</b>. El resto es solo consulta.';
     }
