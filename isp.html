@@ -568,6 +568,16 @@ tr.history-row .h-badge.sin{background:var(--bad-soft); color:var(--bad)}
 tr.history-row .h-arrow{color:var(--muted); margin:0 6px}
 tr.history-row .h-time{font-family:'JetBrains Mono',monospace; color:var(--ink-2); font-size:11.5px}
 tr.history-row .h-by{color:var(--ink)}
+/* Fotos dentro del historial */
+.h-fotos{margin-bottom:16px; padding-bottom:14px; border-bottom:1px solid var(--line)}
+.h-fotos .hf-dia{font-family:'JetBrains Mono',monospace; font-size:11.5px; color:var(--ink-2); margin:8px 0 6px}
+.h-fotos .hf-list{display:flex; flex-wrap:wrap; gap:10px}
+.h-fotos .hf-item{width:140px; border:1px solid var(--line); border-radius:6px; overflow:hidden; background:var(--bg); color:inherit; text-decoration:none}
+.h-fotos .hf-item:hover{border-color:var(--accent)}
+.h-fotos .hf-item img{width:100%; height:105px; object-fit:cover; display:block}
+.h-fotos .hf-meta{display:block; padding:6px 8px; font-size:10.5px; color:var(--muted); line-height:1.4; overflow-wrap:anywhere}
+.hf-mini{display:inline-flex; align-items:center; gap:8px; color:var(--accent); text-decoration:none}
+.hf-mini img{width:40px; height:30px; object-fit:cover; border-radius:4px; border:1px solid var(--line)}
 
 /* Columna N° de servicio (input editable) */
 td.num-servicio, td.cantidad-mb, td.id-dispositivo, td.observacion-col, td.notify-col, td.lote-col, td.isp-col{padding:6px 8px}
@@ -1658,13 +1668,17 @@ async function toggleHistoryRow(idTd) {
   tr.after(holder);
 
   try {
-    const resp = await fetch('/api/status/log?id=' + encodeURIComponent(id), { cache: 'no-store' });
+    const [resp, photos] = await Promise.all([
+      fetch('/api/status/log?id=' + encodeURIComponent(id), { cache: 'no-store' }),
+      fetch('/api/photos?id=' + encodeURIComponent(id), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null),
+    ]);
     if (resp.status === 401) { location.href = '/login'; return; }
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
     const entries = await resp.json();
     const cell = holder.firstElementChild;
+    const fotosHtml = '<div class="h-fotos">' + fotosHistHtml(photos) + '</div>';
     if (!entries.length) {
-      cell.innerHTML = '<div class="h-content"><div class="h-title">Historial · Punto ' + id + '</div><div class="h-empty">Sin cambios registrados todavía.</div></div>';
+      cell.innerHTML = '<div class="h-content">' + fotosHtml + '<div class="h-title">Historial · Punto ' + id + '</div><div class="h-empty">Sin cambios registrados todavía.</div></div>';
       return;
     }
     const badge = (v, kind) => {
@@ -1720,7 +1734,13 @@ async function toggleHistoryRow(idTd) {
       // Observaciones: append-only. Se muestra solo el nuevo texto, sin la
       // transición prev → next (que sería un "hilo" que el operador no quiere).
       let cambioHtml;
-      if (e.field === 'observacion') {
+      if (e.field === 'foto') {
+        const foto = (photos || []).find(p => p.file === e.next);
+        cambioHtml = foto
+          ? '<a class="hf-mini" href="' + escFoto(foto.url) + '" target="_blank" rel="noopener"><img src="' + escFoto(foto.url) + '" alt="" loading="lazy">📷 Foto subida' +
+            (foto.caption ? ': "' + escFoto(foto.caption) + '"' : '') + '</a>'
+          : '📷 Foto subida';
+      } else if (e.field === 'observacion') {
         const txt = (e.next == null || e.next === '') ? '<span style="color:var(--muted)">(eliminada)</span>'
                     : String(e.next).replace(/</g,'&lt;');
         cambioHtml = '<span style="color:var(--muted);font-size:11px">' + fLabel + ':</span> "' + txt + '"';
@@ -1736,7 +1756,7 @@ async function toggleHistoryRow(idTd) {
         '</tr>';
     }).join('');
     cell.innerHTML =
-      '<div class="h-content">' +
+      '<div class="h-content">' + fotosHtml +
       '<div class="h-title">Historial · Punto ' + id + ' <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0"> · ' + entries.length + ' cambio' + (entries.length===1?'':'s') + '</span></div>' +
       '<table><thead><tr><th>Fecha y hora</th><th>Cambio</th><th>Repara</th><th>Usuario</th></tr></thead><tbody>' + rows + '</tbody></table>' +
       '</div>';
@@ -2267,6 +2287,27 @@ async function setConect(id, nextVal, motivo) {
   } catch (err) { alert('No se pudo guardar: ' + err.message); }
 }
 
+// ── Apartado de fotos dentro del historial del punto: agrupadas por día, la más nueva primero ──
+const escFoto = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function fotosHistHtml(photos) {
+  if (!photos) return '<div class="h-title">📷 Fotos</div><div class="h-empty" style="color:var(--bad)">No se pudieron cargar las fotos.</div>';
+  if (!photos.length) return '<div class="h-title">📷 Fotos</div><div class="h-empty">Sin fotos todavía.</div>';
+  const dias = new Map();
+  photos.forEach(p => {
+    const [dia, hora] = fmtDateTime(p.at).split(', ');
+    const k = dia || 'Sin fecha';
+    if (!dias.has(k)) dias.set(k, []);
+    dias.get(k).push({ p, hora: hora || '' });
+  });
+  return '<div class="h-title">📷 Fotos · ' + photos.length + '</div>' +
+    [...dias].map(([dia, items]) =>
+      '<div class="hf-dia">' + dia + '</div><div class="hf-list">' + items.map(({ p, hora }) =>
+        '<a class="hf-item" href="' + escFoto(p.url) + '" target="_blank" rel="noopener" title="Abrir la foto">' +
+          '<img src="' + escFoto(p.url) + '" alt="Foto del punto" loading="lazy">' +
+          '<span class="hf-meta"><b>' + escFoto(p.by || '—') + '</b>' + (hora ? ' · ' + hora : '') +
+          (p.caption ? '<br>' + escFoto(p.caption) : '') + '</span></a>').join('') + '</div>').join('');
+}
+
 // ── Modal de fotos ──
 async function openFotoModal(id) {
   document.querySelectorAll('.foto-modal').forEach(m => m.remove());
@@ -2303,6 +2344,9 @@ async function refreshFotoList(id) {
     // Actualizar el badge en la fila
     const badge = document.querySelector('[data-foto-id="' + CSS.escape(id) + '"] .foto-count');
     if (badge) badge.textContent = photos.length;
+    // Si el historial de este punto está abierto, también se actualiza ahí
+    const enHist = document.querySelector('tr.history-row[data-history-of="' + CSS.escape(id) + '"] .h-fotos');
+    if (enHist) enHist.innerHTML = fotosHistHtml(photos);
     if (!photos.length) { listEl.innerHTML = '<div class="fm-empty">Sin fotos todavía.</div>'; return; }
     listEl.innerHTML = photos.map(p =>
       '<div class="fm-item">' +
@@ -2528,6 +2572,14 @@ window.getIspAsignado = getIspAsignado;
   });
 })();
 
+// Cantidad de fotos de todos los puntos (número del botón 📷). Si falla, se deja lo que había.
+async function loadPhotoCounts() {
+  try {
+    const resp = await fetch('/api/photos/counts', { cache: 'no-store' });
+    if (resp.ok) window.PHOTO_COUNTS = await resp.json();
+  } catch {}
+}
+
 // ── Carga de datos EN VIVO desde /api/data (mismo Excel que el dashboard principal) ──
 async function bootstrap() {
   try {
@@ -2536,6 +2588,7 @@ async function bootstrap() {
       fetch('/api/hyperlinks', { cache: 'no-store' }).catch(() => null),
       fetch('/api/status', { cache: 'no-store' }).catch(() => null),
       fetch('/api/me', { cache: 'no-store' }).catch(() => null),
+      loadPhotoCounts(), // número del botón 📷 de cada punto
     ]);
     // Guardamos si el usuario es admin para mostrar controles adicionales
     try {
@@ -2581,8 +2634,6 @@ async function bootstrap() {
     const rows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: true });
     const links = linksResp && linksResp.ok ? await linksResp.json() : {};
     window.SERVER_STATUS = statusResp && statusResp.ok ? await statusResp.json() : {};
-    // Contador de fotos por ID (para el badge del botón). Se llena on-demand.
-    window.PHOTO_COUNTS = window.PHOTO_COUNTS || {};
 
     const cols = Object.keys(rows[0] || {});
     const latKey = cols.find(k => k.includes('COORD') || k.includes('Coord'));
@@ -2675,6 +2726,7 @@ setInterval(async () => {
     if (resp.status === 401) { location.href = '/login'; return; }
     if (!resp.ok) return;
     window.SERVER_STATUS = await resp.json();
+    await loadPhotoCounts();
     // Volver a chequear: el usuario pudo haber empezado a editar durante la descarga
     const ae2 = document.activeElement;
     if (ae2 && ae2.closest && ae2.closest('#tbl') && /^(INPUT|TEXTAREA|SELECT)$/.test(ae2.tagName)) return;

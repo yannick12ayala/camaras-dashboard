@@ -1399,6 +1399,20 @@ async function handle(req, res) {
       return json(res, 500, { error: 'no se pudo procesar la foto', detail: String(e) });
     }
   }
+  // Cantidad de fotos de cada punto: { "2006": 2, ... } (un usuario de ISP solo recibe las de sus puntos).
+  if (m === 'GET' && url === '/api/photos/counts') {
+    try {
+      const out = {};
+      if (fs.existsSync(PHOTOS_DIR)) {
+        for (const d of fs.readdirSync(PHOTOS_DIR, { withFileTypes: true })) {
+          if (!d.isDirectory()) continue;
+          const n = fs.readdirSync(path.join(PHOTOS_DIR, d.name)).filter(f => !f.endsWith('.json')).length;
+          if (n) out[d.name] = n;
+        }
+      }
+      return json(res, 200, scope() ? pickIds(out, scope()) : out);
+    } catch (e) { return json(res, 500, { error: String(e) }); }
+  }
   if (m === 'GET' && url === '/api/photos') {
     try {
       const q = new URLSearchParams((req.url.split('?')[1]) || '');
