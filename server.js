@@ -24,6 +24,8 @@ const LINKS_FILE    = process.env.LINKS_FILE || '/data/hyperlinks.json';
 const STATUS_FILE   = process.env.STATUS_FILE || '/data/statuses.json';
 const STATUS_LOG    = process.env.STATUS_LOG  || '/data/status_log.jsonl';
 const PHOTOS_DIR    = process.env.PHOTOS_DIR  || '/data/photos';
+// Las fotos borradas desde el portal se mueven acá (no se eliminan), por si hay que recuperarlas.
+const PHOTOS_TRASH  = path.join(path.dirname(PHOTOS_DIR), 'photos_borradas');
 // Cámaras de fases/olas anteriores (solo consulta): { "<ola>": { cargado, puntos: [...] } }
 const FASES_FILE    = process.env.FASES_FILE  || '/data/fases.json';
 const MAX_PHOTO_MB  = parseInt(process.env.MAX_PHOTO_MB || '10', 10);
@@ -1307,7 +1309,9 @@ async function handle(req, res) {
       const raw = fs.readFileSync(STATUS_LOG, 'utf8').split('\n').filter(Boolean);
       entries = raw.map(l => { try { return JSON.parse(l); } catch { return null; } })
                    .filter(Boolean)
-                   .filter(e => String(e.id) === id && e.ts > cutoff);
+                   .filter(e => String(e.id) === id && e.ts > cutoff)
+                   // Las fotos borradas no se informan por mail (ni la subida ni el borrado).
+                   .filter(e => e.field !== 'fotoBorrada' && !(e.field === 'foto' && !fs.existsSync(path.join(PHOTOS_DIR, id, String(e.next)))));
     }
     if (!entries.length) {
       return json(res, 200, { ok: true, notified: 0, msg: 'Sin cambios recientes para notificar' });
@@ -1399,6 +1403,29 @@ async function handle(req, res) {
       return json(res, 500, { error: 'no se pudo procesar la foto', detail: String(e) });
     }
   }
+  // Borrar una foto: el admin, cualquiera; un técnico (ej.: Fiberco), solo las que subió él.
+  const puedeBorrarFoto = meta => sess.isAdmin || (sess.isTecnico && !!meta.by && meta.by === sess.username);
+  if (m === 'POST' && url === '/api/photo/delete') {
+    try {
+      const body = await readJson(req);
+      const idClean = String(body.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+      const file = String(body.file || '');
+      if (!idClean || !file) return json(res, 400, { error: 'faltan id o file' });
+      if (scope() && !scope().has(idClean)) return json(res, 403, { error: 'Ese punto no pertenece a tu ISP' });
+      const dir = path.join(PHOTOS_DIR, idClean);
+      // Solo se acepta un nombre que exista tal cual en la carpeta del punto.
+      if (!fs.existsSync(dir) || file.endsWith('.json') || !fs.readdirSync(dir).includes(file)) return json(res, 404, { error: 'La foto ya no existe' });
+      const filePath = path.join(dir, file);
+      let meta = {}; try { meta = JSON.parse(fs.readFileSync(filePath + '.json', 'utf8')); } catch {}
+      if (!puedeBorrarFoto(meta)) return json(res, 403, { error: 'Solo podés borrar las fotos que subiste vos' });
+      const trash = path.join(PHOTOS_TRASH, idClean);
+      fs.mkdirSync(trash, { recursive: true });
+      fs.renameSync(filePath, path.join(trash, file));
+      if (fs.existsSync(filePath + '.json')) fs.renameSync(filePath + '.json', path.join(trash, file + '.json'));
+      appendLog({ ts: new Date().toISOString(), by: sess.username, id: idClean, field: 'fotoBorrada', prev: file, next: null });
+      return json(res, 200, { ok: true });
+    } catch (e) { return json(res, 500, { error: 'no se pudo borrar la foto', detail: String(e) }); }
+  }
   // Cantidad de fotos de cada punto: { "2006": 2, ... } (un usuario de ISP solo recibe las de sus puntos).
   if (m === 'GET' && url === '/api/photos/counts') {
     try {
@@ -1426,7 +1453,8 @@ async function handle(req, res) {
         let meta = {};
         try { meta = JSON.parse(fs.readFileSync(path.join(dir, f + '.json'), 'utf8')); } catch {}
         return { file: f, url: '/photos/' + idClean + '/' + encodeURIComponent(f),
-                 by: meta.by || '—', at: meta.at || '', caption: meta.caption || '', size: meta.size || 0 };
+                 by: meta.by || '—', at: meta.at || '', caption: meta.caption || '', size: meta.size || 0,
+                 canDelete: puedeBorrarFoto(meta) };
       }).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
       return json(res, 200, list);
     } catch (e) { return json(res, 500, { error: String(e) }); }

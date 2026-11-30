@@ -369,6 +369,9 @@ td.isp{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--ink-2);
 .foto-modal .fm-item{border:1px solid var(--line); border-radius:6px; overflow:hidden; background:var(--bg)}
 .foto-modal .fm-item img{width:100%; height:110px; object-fit:cover; display:block; cursor:pointer}
 .foto-modal .fm-item .fm-meta{padding:6px 8px; font-size:10.5px; color:var(--muted); line-height:1.4}
+.foto-modal .fm-del{display:block; width:100%; padding:8px; border:0; border-top:1px solid var(--line); background:transparent; color:var(--bad); font:inherit; font-size:12px; cursor:pointer}
+.foto-modal .fm-del:hover{background:var(--bad-soft)}
+.foto-modal .fm-del:disabled{opacity:.5; cursor:default}
 .foto-modal .fm-empty{text-align:center; color:var(--muted); padding:20px; font-size:13px}
 .foto-modal .fm-status{margin-top:8px; font-size:12px; color:var(--muted)}
 .foto-modal .fm-status.err{color:var(--bad)}
@@ -1739,7 +1742,9 @@ async function toggleHistoryRow(idTd) {
         cambioHtml = foto
           ? '<a class="hf-mini" href="' + escFoto(foto.url) + '" target="_blank" rel="noopener"><img src="' + escFoto(foto.url) + '" alt="" loading="lazy">📷 Foto subida' +
             (foto.caption ? ': "' + escFoto(foto.caption) + '"' : '') + '</a>'
-          : '📷 Foto subida';
+          : '📷 Foto subida' + (photos ? ' <span style="color:var(--muted)">(después se borró)</span>' : '');
+      } else if (e.field === 'fotoBorrada') {
+        cambioHtml = '🗑️ Foto borrada';
       } else if (e.field === 'observacion') {
         const txt = (e.next == null || e.next === '') ? '<span style="color:var(--muted)">(eliminada)</span>'
                     : String(e.next).replace(/</g,'&lt;');
@@ -2326,7 +2331,9 @@ async function openFotoModal(id) {
       '<div class="fm-list" id="fmList"><div class="fm-empty">Cargando…</div></div>' +
     '</div>';
   modal.addEventListener('click', e => {
-    if (e.target === modal || e.target.hasAttribute('data-fm-close')) modal.remove();
+    if (e.target === modal || e.target.hasAttribute('data-fm-close')) { modal.remove(); return; }
+    const del = e.target.closest('[data-fm-del]');
+    if (del) borrarFoto(id, del);
   });
   document.body.appendChild(modal);
   await refreshFotoList(id);
@@ -2355,9 +2362,34 @@ async function refreshFotoList(id) {
           fmtDateTime(p.at) +
           (p.caption ? '<br>' + p.caption.replace(/</g,'&lt;') : '') +
         '</div>' +
+        (p.canDelete ? '<button type="button" class="fm-del" data-fm-del="' + escFoto(p.file) + '">🗑️ Borrar</button>' : '') +
       '</div>').join('');
   } catch (err) {
     listEl.innerHTML = '<div class="fm-empty" style="color:var(--bad)">Error: ' + err.message + '</div>';
+  }
+}
+// Borrar una foto (el servidor valida el permiso: admin, o técnico sobre las que subió él)
+async function borrarFoto(id, btn) {
+  if (!confirm('¿Borrar esta foto del punto ' + id + '?')) return;
+  const status = document.getElementById('fmStatus');
+  btn.disabled = true;
+  try {
+    const resp = await fetch('/api/photo/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, file: btn.dataset.fmDel }),
+    });
+    if (resp.status === 401) { location.href = '/login'; return; }
+    const d = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(d.error || ('HTTP ' + resp.status));
+    status.className = 'fm-status ok'; status.textContent = '✓ Foto borrada. Ya podés subir otra.';
+    await refreshFotoList(id);
+    // Si el historial de este punto está abierto, se vuelve a cargar para mostrar el borrado
+    const idTd = document.querySelector('td.id.open[data-id="' + CSS.escape(id) + '"]');
+    if (idTd) { await toggleHistoryRow(idTd); await toggleHistoryRow(idTd); }
+  } catch (err) {
+    btn.disabled = false;
+    status.className = 'fm-status err'; status.textContent = 'No se pudo borrar: ' + err.message;
   }
 }
 async function uploadFoto(id, file) {
@@ -2381,6 +2413,7 @@ async function uploadFoto(id, file) {
     document.getElementById('fmCaption').value = '';
     await refreshFotoList(id);
   } catch (err) {
+    document.getElementById('fmFile').value = ''; // permite reintentar con la misma foto
     status.className = 'fm-status err'; status.textContent = 'Error: ' + err.message;
   }
 }
