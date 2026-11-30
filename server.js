@@ -553,7 +553,7 @@ async function notifyChangesSummary({ id, cam, by, entries }) {
   const VAL_LABEL = {
     con: 'Con servicio', sin: 'Sin servicio', si: 'SÍ', no: 'NO', vandalizado: 'Vandalizado',
     en_servicio: 'En servicio', onu_alarmada: 'ONU alarmada', fibra_cortada: 'Fibra cortada',
-    sin_energia: 'Sin energía', falla_enrutamiento: 'Falla de enrutamiento',
+    sin_energia: 'Sin energía', con_ups: 'Instalada con UPS', falla_enrutamiento: 'Falla de enrutamiento',
   };
   const fmt = (v) => (v === null || v === undefined || v === '') ? '—' : (VAL_LABEL[v] || String(v));
   // Cadena de reparación aplicada:
@@ -567,7 +567,7 @@ async function notifyChangesSummary({ id, cam, by, entries }) {
     if (['postes','gabineteEstado','gabineteEnergizado'].includes(field)) return ['FIBERCO'];
     if (['motivoSinServicio','qaMotivo','motivoConect'].includes(field)) {
       const k = String(next || '');
-      if (k === 'sin_energia' || k === 'vandalizado') return ['FIBERCO'];
+      if (k === 'sin_energia' || k === 'con_ups' || k === 'vandalizado') return ['FIBERCO'];
       if (k === 'onu_alarmada' || k === 'falla_enrutamiento') return [ispDelPunto];
       if (k === 'fibra_cortada') return ['FIBERCO', ispDelPunto];
     }
@@ -1146,7 +1146,7 @@ async function handle(req, res) {
       // Motivo asociado a la Conectividad ISP. Algunos valores solo aparecen
       // por regla auto (onu_alarmada, fibra_cortada — vienen de "Instalación
       // de cámara"): no se ofrecen como opción del técnico en Conectividad ISP.
-      motivoConect: ['en_servicio', 'sin_energia', 'vandalizado', 'onu_alarmada', 'fibra_cortada', 'falla_enrutamiento', ''],
+      motivoConect: ['en_servicio', 'con_ups', 'sin_energia', 'vandalizado', 'onu_alarmada', 'fibra_cortada', 'falla_enrutamiento', ''],
       // Gabinete energizado (independiente del gabinete instalado)
       gabineteEnergizado: ['si', 'no', ''],
       // Estado del gabinete físico (compartido/persistente). 'vandalizado' se
@@ -1216,6 +1216,8 @@ async function handle(req, res) {
     };
     // A) Al INSTALAR conectividad con motivo sin_energia → apaga energizado (ámbar)
     if (field === 'motivoConect' && value === 'sin_energia') setAutoGab('no', 'sin energía');
+    // "Instalada con UPS" reemplazó a esa opción y mantiene la misma regla (el gabinete no tiene energía de red)
+    if (field === 'motivoConect' && value === 'con_ups') setAutoGab('no', 'con UPS');
     // A') Al INSTALAR conectividad con motivo vandalizado → gabinete = vandalizado + energizado = SIN SERVICIO
     if (field === 'motivoConect' && value === 'vandalizado') {
       setAutoEstado('vandalizado', 'vandalizado');

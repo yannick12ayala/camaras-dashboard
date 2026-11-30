@@ -1244,7 +1244,7 @@ function responsableDeCambio(field, motivoOrValue, ispDelPunto) {
   }
   if (field === 'motivoSinServicio' || field === 'qaMotivo' || field === 'motivoConect') {
     const k = String(motivoOrValue || '');
-    if (k === 'sin_energia' || k === 'vandalizado') return ['FIBERCO'];
+    if (k === 'sin_energia' || k === 'con_ups' || k === 'vandalizado') return ['FIBERCO'];
     if (k === 'onu_alarmada' || k === 'falla_enrutamiento') return [isp];
     if (k === 'fibra_cortada') return ['FIBERCO', isp];
   }
@@ -1328,13 +1328,15 @@ function getConectMotivo(id) {
 }
 const CONECT_MOTIVOS = [
   { key: 'en_servicio', label: 'Instalada / En servicio' },
-  { key: 'sin_energia', label: 'Instalada / Sin energía' },
+  { key: 'con_ups',     label: 'Instalada con UPS' },
   { key: 'vandalizado', label: 'Vandalizado' },
 ];
 // Motivos que se aplican automáticamente (por reglas del server desde
 // "Instalación de cámara"): no se ofrecen como opciones al técnico pero sí
 // se muestran como label del botón cuando el server los pone.
 const CONECT_MOTIVOS_EXTRA = [
+  // Ya no se ofrece (la reemplazó "Instalada con UPS"); queda para los puntos cargados antes.
+  { key: 'sin_energia',        label: 'Instalada / Sin energía' },
   { key: 'onu_alarmada',       label: 'ONU alarmada' },
   { key: 'fibra_cortada',      label: 'Fibra cortada' },
   { key: 'falla_enrutamiento', label: 'Falla de enrutamiento' },
@@ -1349,7 +1351,7 @@ function stConectCell(id) {
   const motivoTxt = motivo && CONECT_MOTIVOS_MAP[motivo] ? CONECT_MOTIVOS_MAP[motivo] : '';
   // Motivos que representan un problema activo — el botón se pone en rojo
   // aunque la conectividad esté instalada (conect='si').
-  const PROBLEMAS = ['onu_alarmada','fibra_cortada','sin_energia','vandalizado','falla_enrutamiento'];
+  const PROBLEMAS = ['onu_alarmada','fibra_cortada','sin_energia','con_ups','vandalizado','falla_enrutamiento'];
   const esProblema = PROBLEMAS.indexOf(motivo) >= 0;
   // Gris "PENDIENTE" cuando val === ''.
   const cls = isOn ? (esProblema ? 'no' : 'si') : (isOff ? 'no' : 'pending');
@@ -1512,7 +1514,7 @@ function render(){
         case 'en_servicio':    if(estado !== 'con') return false; break;
         case 'sin_servicio':   if(estado !== 'sin') return false; break;
         case 'p_vandalismo':   if(motivo !== 'vandalizado' && qaMotivo !== 'vandalizado' && gabEst !== 'vandalizado') return false; break;
-        case 'p_sin_energia':  if(motivoC !== 'sin_energia' && gabEnerg !== 'no') return false; break;
+        case 'p_sin_energia':  if(motivoC !== 'sin_energia' && motivoC !== 'con_ups' && gabEnerg !== 'no') return false; break;
         case 'p_onu':          if(motivo !== 'onu_alarmada' && qaMotivo !== 'onu_alarmada' && motivoC !== 'onu_alarmada') return false; break;
         case 'p_fibra':        if(motivo !== 'fibra_cortada' && qaMotivo !== 'fibra_cortada' && motivoC !== 'fibra_cortada') return false; break;
         case 'p_enrutamiento': if(motivo !== 'falla_enrutamiento' && qaMotivo !== 'falla_enrutamiento' && motivoC !== 'falla_enrutamiento') return false; break;
@@ -1694,7 +1696,7 @@ async function toggleHistoryRow(idTd) {
         return '<span class="h-badge ' + cls + '">' + label + '</span>';
       }
       if (kind === 'motivo') {
-        const label = MOTIVOS_MAP[v] || v;
+        const label = MOTIVOS_MAP[v] || CONECT_MOTIVOS_MAP[v] || v;
         return '<span class="h-badge sin">' + label + '</span>';
       }
       return '<span class="h-badge">' + v + '</span>';
@@ -2452,7 +2454,7 @@ document.addEventListener('click', async (e) => {
     await toggleEnergizado(engBtn.dataset.energizadoId); return;
   }
 
-  // ── Toggle Conectividad (SÍ abre menú con En servicio / Sin energía) ──
+  // ── Toggle Conectividad (SÍ abre menú con En servicio / con UPS / Vandalizado) ──
   const conectBtn = e.target.closest && e.target.closest('[data-conect-id]');
   if (conectBtn) {
     const id = conectBtn.dataset.conectId;
@@ -2969,7 +2971,7 @@ setInterval(async () => {
 // PDF con cada lote empezando en página nueva. Si no, todo junto en una sola tabla.
 (function(){
   const EXP_ISPS = [['','Todos los ISP'],['METROTEL','Metrotel'],['F2H','F2H'],['TELVISO','Telviso'],['BIBOP','Bibop'],['__SIN__','Sin ISP']];
-  const MOTIVOS = { onu_alarmada:'ONU alarmada', fibra_cortada:'Fibra cortada', sin_energia:'Sin energía',
+  const MOTIVOS = { onu_alarmada:'ONU alarmada', fibra_cortada:'Fibra cortada', sin_energia:'Sin energía', con_ups:'Con UPS',
     vandalizado:'Vandalizado', falla_enrutamiento:'Falla de enrutamiento', en_servicio:'En servicio' };
   const stv = (id, f) => { const s = window.SERVER_STATUS && window.SERVER_STATUS[id] && window.SERVER_STATUS[id][f]; return s && s.value ? String(s.value) : ''; };
   const ispOf = r => { const s = window.SERVER_STATUS && window.SERVER_STATUS[r.id] && window.SERVER_STATUS[r.id].isp;
