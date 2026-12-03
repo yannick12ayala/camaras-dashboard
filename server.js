@@ -365,6 +365,35 @@ function saveStatuses(obj) {
   fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
   fs.renameSync(tmp, STATUS_FILE);
 }
+// ── Registro de accesos (solo lo consulta el admin) ──
+// 'ingreso' = inició sesión con usuario y clave. 'visita' = volvió a usar el portal con la sesión
+// abierta después de 30 min sin actividad. Así se ve quién entró aunque no haya cambiado nada.
+const ACCESS_LOG = process.env.ACCESS_LOG || '/data/access_log.jsonl';
+const VISITA_GAP = 30 * 60 * 1000;
+const _ultimoUso = {};
+function ipDe(req) {
+  return String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+}
+function logAcceso(user, tipo, req) {
+  _ultimoUso[user] = Date.now();
+  try {
+    fs.mkdirSync(path.dirname(ACCESS_LOG), { recursive: true });
+    fs.appendFileSync(ACCESS_LOG, JSON.stringify({ ts: new Date().toISOString(), user, tipo, ip: ipDe(req),
+      nav: String(req.headers['user-agent'] || '').slice(0, 160) }) + '\n');
+  } catch (e) { console.log('[accesos] error:', e.message); }
+}
+function marcarUso(user, req) {
+  const prev = _ultimoUso[user];
+  if (!prev || Date.now() - prev > VISITA_GAP) logAcceso(user, 'visita', req);
+  else _ultimoUso[user] = Date.now();
+}
+// Al arrancar, toma el último uso de cada usuario para no duplicar visitas tras un reinicio.
+try {
+  for (const l of fs.readFileSync(ACCESS_LOG, 'utf8').split('\n').slice(-5000)) {
+    try { const e = JSON.parse(l); if (e && e.user) _ultimoUso[e.user] = Date.parse(e.ts); } catch {}
+  }
+} catch {}
+
 function appendLog(entry) {
   try {
     fs.mkdirSync(path.dirname(STATUS_LOG), { recursive: true });
@@ -790,6 +819,7 @@ async function handle(req, res) {
     if (u.pending) return json(res, 200, { pending: true });
     if (!checkSecretField(u, 'pass', body.pass || '')) return json(res, 401, { error: 'Usuario o contraseña incorrectos' });
     setSessionCookie(res, user);
+    logAcceso(user, 'ingreso', req);
     return json(res, 200, { ok: true, isAdmin: !!u.isAdmin });
   }
 
@@ -807,6 +837,7 @@ async function handle(req, res) {
     if (email) u.email = email;
     saveUsers();
     setSessionCookie(res, user);
+    logAcceso(user, 'ingreso', req);
     if (email) sendUserMail(email, 'Mail registrado — Cámaras V',
       `<p>Hola <b>${escHtml(user)}</b>:</p><p>Este mail quedó registrado en tu usuario. Lo vamos a usar para avisarte cuando cambie tu contraseña y para mandarte un código si la olvidás.</p>`);
     return json(res, 200, { ok: true });
@@ -848,6 +879,7 @@ async function handle(req, res) {
     delete u.resetHash; delete u.resetSalt; delete u.resetExp; delete u.resetTries;
     saveUsers();
     setSessionCookie(res, user);
+    logAcceso(user, 'ingreso', req);
     avisoCambioClave(user, u);
     return json(res, 200, { ok: true });
   }
@@ -856,6 +888,7 @@ async function handle(req, res) {
 
   // ── A partir de acá se requiere sesión ──
   const sess = readSession(req);
+  if (sess) marcarUso(sess.username, req);
 
   if (m === 'POST' && url === '/api/change-password') {
     if (!sess) return json(res, 401, { error: 'No autenticado' });
@@ -969,6 +1002,55 @@ async function handle(req, res) {
       if (!DB.users[name]) return json(res, 404, { error: 'No existe' });
       delete DB.users[name]; saveUsers();
       return json(res, 200, { ok: true });
+    }
+    // Accesos y actividad por usuario: quién entró y si trabajó (cambios, fotos, chat) o solo miró.
+    if (m === 'GET' && url === '/api/admin/accesos') {
+      const q = new URLSearchParams((req.url.split('?')[1]) || '');
+      const dias = Math.max(0, Math.min(3650, parseInt(q.get('dias') || '7', 10) || 0)); // 0 = todo
+      const dia = ts => new Date(Date.parse(ts) - 3 * 3600 * 1000).toISOString().slice(0, 10); // hora AR
+      const desde = dias ? dia(new Date(Date.now() - (dias - 1) * 86400000).toISOString()) : '';
+      const dentro = ts => ts && !isNaN(Date.parse(ts)) && (!desde || dia(ts) >= desde);
+      const U = {};
+      const fila = name => U[name] || (U[name] = { user: name, ingresos: 0, visitas: 0, cambios: 0, fotos: 0, mensajes: 0,
+        puntos: new Set(), ultimoAcceso: '', ultimoTrabajo: '', ip: '', nav: '', dias: {} });
+      const diaDe = (f, ts) => f.dias[dia(ts)] || (f.dias[dia(ts)] = { fecha: dia(ts), accesos: 0, cambios: 0, fotos: 0, mensajes: 0, desde: ts, hasta: ts });
+      const toca = (d, ts) => { if (ts < d.desde) d.desde = ts; if (ts > d.hasta) d.hasta = ts; };
+      const leer = f => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
+      for (const e of leer(ACCESS_LOG)) {
+        if (!DB.users[e.user] || !dentro(e.ts)) continue;
+        const f = fila(e.user);
+        if (e.tipo === 'ingreso') f.ingresos++; else f.visitas++;
+        if (e.ts > f.ultimoAcceso) { f.ultimoAcceso = e.ts; f.ip = e.ip || ''; f.nav = e.nav || ''; }
+        const d = diaDe(f, e.ts); d.accesos++; toca(d, e.ts);
+      }
+      const trabajo = (name, ts, tipo, id) => {
+        const f = fila(name);
+        f[tipo]++; if (id) f.puntos.add(String(id));
+        if (ts > f.ultimoTrabajo) f.ultimoTrabajo = ts;
+        const d = diaDe(f, ts); d[tipo]++; toca(d, ts);
+      };
+      for (const e of leer(STATUS_LOG)) {
+        if (!DB.users[e.by] || !dentro(e.ts)) continue;
+        trabajo(e.by, e.ts, e.field === 'foto' || e.field === 'fotoBorrada' ? 'fotos' : 'cambios', e.id);
+      }
+      for (const c of Object.values(CHAT.convs || {})) for (const msg of (c.mensajes || [])) {
+        if (msg.sys || !DB.users[msg.by] || !dentro(msg.at)) continue;
+        trabajo(msg.by, msg.at, 'mensajes', c.camId);
+      }
+      const perfil = name => rolDe(name);
+      const users = Object.keys(DB.users).sort().map(name => {
+        const f = fila(name);
+        const trabajos = f.cambios + f.fotos + f.mensajes;
+        const accesos = f.ingresos + f.visitas;
+        return { user: name, perfil: perfil(name), pendiente: !!DB.users[name].pending,
+          resultado: trabajos ? 'trabajo' : (accesos ? 'miro' : 'no_entro'),
+          ingresos: f.ingresos, visitas: f.visitas, cambios: f.cambios, fotos: f.fotos, mensajes: f.mensajes,
+          puntos: f.puntos.size, ultimoAcceso: f.ultimoAcceso, ultimoTrabajo: f.ultimoTrabajo, ip: f.ip, nav: f.nav,
+          dias: Object.values(f.dias).sort((a, b) => b.fecha.localeCompare(a.fecha)) };
+      });
+      let registroDesde = ''; try { const l = fs.readFileSync(ACCESS_LOG, 'utf8').split('\n', 1)[0]; registroDesde = JSON.parse(l).ts; } catch {}
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ dias, desde, registroDesde, users }));
     }
     // Vaciar todos los datos operativos del portal Control de avance:
     // statuses.json, status_log.jsonl, photos/{id}/*. NO toca usuarios ni el Excel.
