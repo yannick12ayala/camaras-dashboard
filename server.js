@@ -365,6 +365,49 @@ function saveStatuses(obj) {
   fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
   fs.renameSync(tmp, STATUS_FILE);
 }
+// ── Planos PDF servidos por el portal ──
+// Los links del Excel apuntan al OneDrive personal de ODS y solo abren para quien tiene acceso
+// con su cuenta de Microsoft. La PC que sincroniza sube una copia de "PDF RELEVAMIENTOS" acá.
+const PDF_DIR = process.env.PDF_DIR || path.join(path.dirname(DATA_FILE), 'pdfs');
+function nombrePdfValido(n) {
+  n = String(n || '').normalize('NFC').trim();
+  if (!n || n.length > 200 || /[\/\\\0]/.test(n) || n.startsWith('.') || !/\.pdf$/i.test(n)) return '';
+  return n;
+}
+function loadLinks() { try { return JSON.parse(fs.readFileSync(LINKS_FILE, 'utf8')) || {}; } catch { return {}; } }
+let _pdfIdx = null;
+function pdfIndex() {
+  if (_pdfIdx && Date.now() - _pdfIdx.at < 60 * 1000) return _pdfIdx;
+  const porNombre = {}, porId = {};
+  try {
+    for (const f of fs.readdirSync(PDF_DIR)) {
+      if (!/\.pdf$/i.test(f)) continue;
+      porNombre[f.normalize('NFC').toLowerCase()] = f;
+      const mm = f.match(/^id\s*(\d{3,6})\b/i);
+      if (mm) (porId[mm[1]] = porId[mm[1]] || []).push(f);
+    }
+  } catch {}
+  return (_pdfIdx = { at: Date.now(), porNombre, porId });
+}
+// Nombre de archivo al que apunta un link de OneDrive/SharePoint por ruta ('' si es un link de compartir).
+function nombreDeLink(link) {
+  try {
+    const u = new URL(link);
+    const p = u.searchParams.get('id') || (/\.pdf$/i.test(u.pathname) ? decodeURIComponent(u.pathname) : '');
+    return p ? p.split('/').pop() : '';
+  } catch { return ''; }
+}
+function pdfDeId(id) {
+  const idx = pdfIndex();
+  const n = nombreDeLink(loadLinks()[id] || '');
+  // 1) el archivo exacto del link del Excel; 2) cualquier "ID <id> …pdf" de la carpeta (el más nuevo)
+  let f = n && idx.porNombre[n.normalize('NFC').toLowerCase()];
+  if (!f && idx.porId[id]) {
+    f = idx.porId[id].slice().sort((a, b) => fs.statSync(path.join(PDF_DIR, b)).mtimeMs - fs.statSync(path.join(PDF_DIR, a)).mtimeMs)[0];
+  }
+  return f ? path.join(PDF_DIR, f) : '';
+}
+
 // ── Registro de accesos (solo lo consulta el admin) ──
 // 'ingreso' = inició sesión con usuario y clave. 'visita' = volvió a usar el portal con la sesión
 // abierta después de 30 min sin actividad. Así se ve quién entró aunque no haya cambiado nada.
@@ -789,6 +832,39 @@ async function handle(req, res) {
       saveStatuses(all);
       return json(res, 200, { ok: true, received: items.length, changed, same, rejected });
     } catch (e) { return json(res, 400, { error: String(e) }); }
+  }
+
+  // ── Copia de los planos PDF en el servidor (la sube la PC que sincroniza OneDrive) ──
+  if (url.startsWith('/api/pdfs/')) {
+    if (!UPLOAD_SECRET || req.headers['x-upload-secret'] !== UPLOAD_SECRET) return json(res, 401, { error: 'Unauthorized' });
+    try {
+      if (m === 'GET' && url === '/api/pdfs/list') {
+        fs.mkdirSync(PDF_DIR, { recursive: true });
+        const files = fs.readdirSync(PDF_DIR).filter(f => /\.pdf$/i.test(f)).map(f => ({ name: f, size: fs.statSync(path.join(PDF_DIR, f)).size }));
+        return json(res, 200, { files });
+      }
+      if (m === 'POST' && url === '/api/pdfs/upload') {
+        const name = nombrePdfValido(new URLSearchParams(req.url.split('?')[1] || '').get('name'));
+        if (!name) return json(res, 400, { error: 'Nombre de archivo inválido' });
+        const body = await readBody(req, 60 * 1024 * 1024);
+        if (!body.length || body.slice(0, 5).toString('latin1') !== '%PDF-') return json(res, 400, { error: 'No es un PDF' });
+        fs.mkdirSync(PDF_DIR, { recursive: true });
+        const dest = path.join(PDF_DIR, name);
+        fs.writeFileSync(dest + '.tmp', body); fs.renameSync(dest + '.tmp', dest);
+        _pdfIdx = null;
+        return json(res, 200, { ok: true, name, size: body.length });
+      }
+      // Borra del servidor los PDF que ya no están en la carpeta (renombrados o eliminados).
+      if (m === 'POST' && url === '/api/pdfs/prune') {
+        const keep = new Set(((await readJson(req)).keep || []).map(nombrePdfValido).filter(Boolean));
+        if (keep.size < 50) return json(res, 400, { error: 'Lista demasiado corta; no se borra nada' });
+        const removed = [];
+        for (const f of fs.readdirSync(PDF_DIR)) if (/\.pdf$/i.test(f) && !keep.has(f)) { fs.unlinkSync(path.join(PDF_DIR, f)); removed.push(f); }
+        _pdfIdx = null;
+        return json(res, 200, { ok: true, removed });
+      }
+    } catch (e) { return json(res, 500, { error: String(e.message || e) }); }
+    return json(res, 404, { error: 'No encontrado' });
   }
 
   if (m === 'POST' && url === '/api/upload') {
@@ -1561,13 +1637,32 @@ async function handle(req, res) {
     return res.end(fs.readFileSync(filePath));
   }
 
+  // Links del botón PDF: siempre al portal (/api/pdf/<id>), que sirve su copia del plano y,
+  // si no la tiene, redirige al link original de OneDrive.
   if (m === 'GET' && url === '/api/hyperlinks') {
     try {
-      if (!fs.existsSync(LINKS_FILE)) return json(res, 200, {});
-      if (scope()) return json(res, 200, pickIds(JSON.parse(fs.readFileSync(LINKS_FILE, 'utf8')), scope()));
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(fs.readFileSync(LINKS_FILE));
+      const out = {};
+      for (const id of Object.keys(loadLinks())) out[id] = '/api/pdf/' + encodeURIComponent(id);
+      for (const id of Object.keys(pdfIndex().porId)) out[id] = '/api/pdf/' + encodeURIComponent(id);
+      return json(res, 200, scope() ? pickIds(out, scope()) : out);
     } catch (e) { return json(res, 500, { error: String(e) }); }
+  }
+  // Plano PDF de un punto, servido por el portal (no depende de permisos de OneDrive).
+  const pdfM = m === 'GET' && url.match(/^\/api\/pdf\/(\d{3,6})$/);
+  if (pdfM) {
+    const id = pdfM[1];
+    if (scope() && !scope().has(id)) return json(res, 404, { error: 'No encontrado' });
+    const file = pdfDeId(id);
+    if (file) {
+      const st = fs.statSync(file);
+      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': st.size, 'Cache-Control': 'no-store',
+        'Content-Disposition': "inline; filename*=UTF-8''" + encodeURIComponent(path.basename(file)) });
+      return fs.createReadStream(file).pipe(res);
+    }
+    const link = loadLinks()[id];
+    if (link && /^https:\/\//i.test(link)) return redirect(res, link);
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end('<!doctype html><meta charset="utf-8"><title>Sin plano</title><p style="font:16px system-ui;padding:2rem">El punto ' + id + ' todavía no tiene plano PDF cargado.</p>');
   }
 
   if (m === 'GET' && url === '/api/data') {
