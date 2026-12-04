@@ -544,6 +544,10 @@ td.id.open .caret{transform:rotate(90deg); color:var(--accent)}
    Necesita fondo opaco; el encabezado va por encima de las celdas y del resto de los títulos. */
 #tbl > tbody > tr > td.id{position:sticky; left:0; z-index:1; background:var(--surf); box-shadow:inset -1px 0 0 var(--line)}
 #tbl > tbody > tr:hover > td.id{background:var(--line-2)}
+/* Cámara instalada (Instalación de cámara = CON): el ID se pinta de verde */
+#tbl > tbody > tr > td.id.cam-ok{background:var(--good-soft); color:var(--good); font-weight:700; box-shadow:inset 3px 0 0 var(--good), inset -1px 0 0 var(--line)}
+#tbl > tbody > tr:hover > td.id.cam-ok{background:color-mix(in oklab, var(--good) 22%, var(--good-soft))}
+td.id.cam-ok .caret{color:var(--good)}
 #tbl > thead > tr > th:first-child{left:0; z-index:3; box-shadow:inset -1px 0 0 var(--line)}
 
 /* Fila expandida con el historial
@@ -1135,6 +1139,14 @@ function getEstado(id) {
   const s = window.SERVER_STATUS && window.SERVER_STATUS[id] && window.SERVER_STATUS[id].estadoConect;
   return s && s.value ? s.value : ''; // '' = sin evaluar (gris "PENDIENTE")
 }
+// Pinta de verde el ID cuando la cámara está instalada (se llama al cambiar el estado).
+function pintarIdInstalado(id) {
+  const td = document.querySelector('#tbl td.id[data-id="' + CSS.escape(id) + '"]');
+  if (!td) return;
+  const ok = getEstado(id) === 'con';
+  td.classList.toggle('cam-ok', ok);
+  td.title = (ok ? 'Cámara instalada · ' : '') + 'Clic para ver el historial de cambios de este punto';
+}
 // N° de servicio: input editable, persistente en el server
 function getNumServicio(id) {
   const s = window.SERVER_STATUS && window.SERVER_STATUS[id] && window.SERVER_STATUS[id].numServicio;
@@ -1618,7 +1630,7 @@ function render(){
 
     const opsRow = (window.USER_OPS || []).includes(String(getIspAsignado(r.id) || '').toUpperCase());
     return `<tr${opsRow ? ' class="ops-row"' : ''}>
-      <td class="id" data-id="${r.id}" title="Clic para ver el historial de cambios de este punto">${r.id}<span class="caret">▶</span></td>
+      <td class="id${getEstado(r.id) === 'con' ? ' cam-ok' : ''}" data-id="${r.id}" title="${getEstado(r.id) === 'con' ? 'Cámara instalada · ' : ''}Clic para ver el historial de cambios de este punto">${r.id}<span class="caret">▶</span></td>
       <td class="dir">${r.dir || ''}</td>
       <td class="barrio">${r.barrio || ''}</td>
       <td class="loc">${r.loc || ''}</td>
@@ -2117,6 +2129,7 @@ async function setEstadoSinMotivo(id, nextEstado, motivo) {
     window.SERVER_STATUS = window.SERVER_STATUS || {};
     window.SERVER_STATUS[id] = window.SERVER_STATUS[id] || {};
     window.SERVER_STATUS[id].estadoConect     = { value: nextEstado, by: '(vos)', at: new Date().toISOString() };
+    pintarIdInstalado(id);
     window.SERVER_STATUS[id].motivoSinServicio = { value: motivo || '', by: '(vos)', at: new Date().toISOString() };
     // Aplicar auto-cambios que informó el server
     const autoGab    = eData.autoGab    || mData.autoGab;
@@ -2228,6 +2241,7 @@ async function saveField(id, field, value) {
   const render = CELL_RENDERERS[field];
   const btn = document.querySelector(selectorByField[field]);
   if (btn && render) { const td = btn.closest('td'); if (td) td.outerHTML = render(id); }
+  if (field === 'estadoConect') pintarIdInstalado(id);
 }
 async function setPostes(id, value)    { try { await saveField(id, 'postes', value); }             catch (err) { alert('No se pudo guardar: ' + err.message); } }
 async function setGabinete(id, value)  { try { await saveField(id, 'gabineteEstado', value); }     catch (err) { alert('No se pudo guardar: ' + err.message); } }
