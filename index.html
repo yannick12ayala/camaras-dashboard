@@ -998,7 +998,7 @@ function processRows(rows) {
   dataRows.forEach(r => {
     const isp = ispResolved(r);
     if (!isp || isp === '0' || isp === '') return;
-    if (!ispData[isp]) ispData[isp] = { total: 0, factibles: 0, conectadas: 0, conServicio: 0, qaAprobados: 0 };
+    if (!ispData[isp]) ispData[isp] = { total: 0, factibles: 0, conectadas: 0, conServicio: 0, qaAprobados: 0, qaRechazados: 0 };
     ispData[isp].total += 1;
     // Factible = poste + gabinete instalados (ambos SÍ en el portal).
     // Si el ID no lleva postes (cantidad 0) o no lleva gabinete, ese requisito se da por cumplido.
@@ -1011,6 +1011,8 @@ function processRows(rows) {
     if (stEq(r, 'estadoConect', 'con')) ispData[isp].conServicio += 1;
     // QA aprobado.
     if (stEq(r, 'qaEstado', 'con')) ispData[isp].qaAprobados += 1;
+    // QA rechazado (el auditor marcó SIN).
+    if (stEq(r, 'qaEstado', 'sin')) ispData[isp].qaRechazados += 1;
   });
 
   // Relevamiento
@@ -1178,6 +1180,32 @@ function renderDonut(container, key, name, done, total, color) {
   });
 }
 
+// Donut de QA por ISP: sobre los puntos INSTALADOS, aprobados (naranja) y rechazados (rojo).
+function renderQaDonut(container, key, aprobados, rechazados, instalados) {
+  const total = Math.max(instalados, aprobados + rechazados);
+  const pct = total > 0 ? Math.round(aprobados / total * 100) : 0;
+  const pend = Math.max(0, total - aprobados - rechazados);
+  const card = document.createElement('div');
+  card.className = 'donut-card';
+  card.innerHTML =
+    '<div class="d-name">QA</div>' +
+    '<div class="d-wrap">' +
+      '<canvas id="donut_' + key + '"></canvas>' +
+      '<div class="d-center"><div class="d-pct" style="color:#f5a623">' + pct + '%</div><div class="d-label">aprobados</div></div>' +
+    '</div>' +
+    '<div class="d-values" title="Aprobados por QA / instalados">' + aprobados + ' / ' + total + '</div>' +
+    (rechazados ? '<div class="d-values" style="color:#ff5c5c;margin-top:2px">' + rechazados + ' rechazado' + (rechazados > 1 ? 's' : '') + '</div>' : '');
+  container.appendChild(card);
+  charts['donut_' + key] = new Chart(card.querySelector('canvas'), {
+    type: 'doughnut',
+    data: { labels: ['Aprobados', 'Rechazados', 'Sin revisar'],
+      datasets: [{ data: total ? [aprobados, rechazados, pend] : [0, 0, 1],
+        backgroundColor: ['#f5a623', '#ff5c5c', '#4a5065'], borderWidth: 3, borderColor: '#181c27', hoverOffset: 4 }] },
+    options: { responsive: false, cutout: '72%',
+      plugins: { legend: { display: false }, tooltip: { enabled: total > 0, callbacks: { label: ctx => ' ' + ctx.label + ': ' + ctx.raw } } } }
+  });
+}
+
 // Utilidad: aclarar/oscurecer un hex color en 20% (para versión "soft" del anillo de factibilidad)
 function hexAlpha(hex, alpha) {
   const h = hex.replace('#','');
@@ -1257,7 +1285,8 @@ function buildAvanceISP(d) {
     cell.appendChild(right);
     cont.appendChild(cell);
     renderBarChart(left, 'isp_' + name.replace(/\W/g, '_'), name, factibles, installed, withService, total);
-    renderDonut(right, 'ispqa_' + name.replace(/\W/g, '_'), 'QA', qaAprobados, total, '#f5a623');
+    // QA audita lo INSTALADO (celeste): aprobados y rechazados sobre los instalados.
+    renderQaDonut(right, 'ispqa_' + name.replace(/\W/g, '_'), qaAprobados, stats.qaRechazados || 0, installed);
   });
 }
 
