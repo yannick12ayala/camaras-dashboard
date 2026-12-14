@@ -813,6 +813,7 @@ td.num-servicio, td.cantidad-mb, td.id-dispositivo, td.observacion-col, td.notif
       <option value="">Cualquier estado</option>
       <optgroup label="Estado de conectividad">
         <option value="conect_si">Con conectividad instalada</option>
+        <option value="conect_sin_qa">Con conectividad, falta QA</option>
         <option value="conect_no">Sin conectividad instalada</option>
         <option value="en_servicio">En servicio (funcionando)</option>
         <option value="sin_servicio">Sin servicio (cualquier motivo)</option>
@@ -1525,6 +1526,8 @@ function render(){
       const postesOk  = val(r.id, 'postes') === 'si';
       switch(flProb){
         case 'conect_si':      if(conect !== 'si') return false; break;
+        // Conectividad tendida (no vandalizada, igual que "Instalado" del Dashboard) y QA todavía sin revisar.
+        case 'conect_sin_qa':  if(conect !== 'si' || motivoC === 'vandalizado' || qaEstado) return false; break;
         case 'conect_no':      if(conect === 'si') return false; break;
         case 'en_servicio':    if(estado !== 'con') return false; break;
         case 'sin_servicio':   if(estado !== 'sin') return false; break;
