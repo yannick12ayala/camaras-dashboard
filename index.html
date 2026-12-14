@@ -639,6 +639,7 @@
       <span style="color:#3ecf8e;font-weight:600">■ Con servicio</span> (funcionando) &nbsp;·&nbsp;
       <span style="color:#f5a623;font-weight:600">🎯 QA</span> aparte a la derecha de cada ISP
     </div>
+    <div id="avanceLoteFilter" class="lote-filter" style="display:none;margin:10px 0 4px"></div>
     <div id="avanceIspGrid" class="isp-grid-4"></div>
   </div>
 
@@ -995,25 +996,37 @@ function processRows(rows) {
     return k.isp && r[k.isp] ? String(r[k.isp]).trim().toUpperCase() : null;
   };
   const ispData = {};
+  const ispPorLote = {};   // mismos conteos, separados por lote: { lote: { isp: {...} } }
+  const loteCnt = {};      // puntos por lote (para armar los botones)
+  const nuevoIsp = () => ({ total: 0, factibles: 0, conectadas: 0, conServicio: 0, qaAprobados: 0, qaRechazados: 0 });
   dataRows.forEach(r => {
+    const stL = SS[idOf(r)];
+    const lote = stL && stL.lote && stL.lote.value ? String(stL.lote.value) : '';
+    loteCnt[lote] = (loteCnt[lote] || 0) + 1;
     const isp = ispResolved(r);
     if (!isp || isp === '0' || isp === '') return;
-    if (!ispData[isp]) ispData[isp] = { total: 0, factibles: 0, conectadas: 0, conServicio: 0, qaAprobados: 0, qaRechazados: 0 };
-    ispData[isp].total += 1;
+    if (!ispData[isp]) ispData[isp] = nuevoIsp();
+    const delLote = ispPorLote[lote] = ispPorLote[lote] || {};
+    const pl = delLote[isp] = delLote[isp] || nuevoIsp();
+    const sumar = campo => { ispData[isp][campo] += 1; pl[campo] += 1; };
+    sumar('total');
     // Factible = poste + gabinete instalados (ambos SÍ en el portal).
     // Si el ID no lleva postes (cantidad 0) o no lleva gabinete, ese requisito se da por cumplido.
     const postesOk = n(r[k.col]) === 0 || stEq(r, 'postes', 'si');
     const gabOk    = n(r[k.gab]) === 0 || stEq(r, 'sinGabinete', 'si') || stEq(r, 'gabineteEstado', 'si');
-    if (postesOk && gabOk) ispData[isp].factibles += 1;
+    if (postesOk && gabOk) sumar('factibles');
     // Conectividad ISP tendida = conect='si' Y no vandalizada.
-    if (stEq(r, 'conect', 'si') && !stEq(r, 'motivoConect', 'vandalizado')) ispData[isp].conectadas += 1;
+    if (stEq(r, 'conect', 'si') && !stEq(r, 'motivoConect', 'vandalizado')) sumar('conectadas');
     // Con servicio = estadoConect === 'con'.
-    if (stEq(r, 'estadoConect', 'con')) ispData[isp].conServicio += 1;
+    if (stEq(r, 'estadoConect', 'con')) sumar('conServicio');
     // QA aprobado.
-    if (stEq(r, 'qaEstado', 'con')) ispData[isp].qaAprobados += 1;
+    if (stEq(r, 'qaEstado', 'con')) sumar('qaAprobados');
     // QA rechazado (el auditor marcó SIN).
-    if (stEq(r, 'qaEstado', 'sin')) ispData[isp].qaRechazados += 1;
+    if (stEq(r, 'qaEstado', 'sin')) sumar('qaRechazados');
   });
+
+  window._ISP_POR_LOTE = ispPorLote;
+  window._LOTE_CNT = loteCnt;
 
   // Relevamiento
   const totalPuntos = dataRows.length;
@@ -1261,13 +1274,17 @@ function buildAvanceISP(d) {
   cont.innerHTML = '';
   // Destruir donuts previos (incluidos los QA por ISP)
   Object.keys(charts).filter(k => k.startsWith('donut_isp_') || k.startsWith('donut_ispqa_')).forEach(k => { charts[k].destroy(); delete charts[k]; });
-  const isps = Object.keys(d.isp || {}).sort();
+  // Con un lote elegido, los conteos son solo los de ese lote (se mantienen los mismos ISP).
+  window._ISP_DATA = d.isp || {};
+  const porLote = window.PLAN_LOTE !== '__ALL__';
+  const datos = porLote ? ((window._ISP_POR_LOTE || {})[window.PLAN_LOTE] || {}) : window._ISP_DATA;
+  const isps = Object.keys(window._ISP_DATA).sort();
   if (!isps.length) {
     cont.innerHTML = '<div style="grid-column:1/-1;color:var(--text3);font-size:12px;padding:14px 4px">Sin datos por ISP</div>';
     return;
   }
   isps.forEach(name => {
-    const stats = d.isp[name] || { total: 0 };
+    const stats = datos[name] || { total: 0 };
     const total       = stats.total       || 0;
     const factibles   = stats.factibles   || 0; // poste + gabinete instalados
     const installed   = stats.conectadas  || 0; // conectividad instalada (Excel: Estado de Conectividadad = 1)
@@ -1931,26 +1948,26 @@ document.getElementById('ispFilter').addEventListener('click', (e) => {
 });
 
 // Tarjetas del plan Fiberco: una por ISP + total.
-// Filtro de lote propio del cuadro: "Total" o un lote puntual.
+// Filtro de lote compartido por "Plan Fiberco" y "Avance de conectividad": "Total" o un lote puntual.
 window.PLAN_LOTE = '__ALL__';
 function renderPlanFiberco() {
   const box = document.getElementById('planFibercoGrid');
   if (!box) return;
   const entries = window._PLAN_ENTRIES || [];
-  const num = l => parseInt(String(l).replace(/\D/g, ''), 10) || 0;
-  const cnt = {};
-  entries.forEach(e => { cnt[e.lote] = (cnt[e.lote] || 0) + 1; });
+  const num = l => parseInt(String(l).replace(/\D/g, ''), 10) || 999;  // "A adjudicar" va al final
+  const cnt = window._LOTE_CNT || {};
   if (window.PLAN_LOTE !== '__ALL__' && !(window.PLAN_LOTE in cnt)) window.PLAN_LOTE = '__ALL__';
-  const fb = document.getElementById('planLoteFilter');
-  if (fb) {
+  ['planLoteFilter', 'avanceLoteFilter'].forEach(idFiltro => {
+    const fb = document.getElementById(idFiltro);
+    if (!fb) return;
     const lotes = Object.keys(cnt).filter(l => l).sort((a, b) => num(a) - num(b));
     const b = (val, label) => `<button class="isp-filter-btn${window.PLAN_LOTE === val ? ' active' : ''}" data-plan-lote="${val}">${label}</button>`;
-    let html = '<span class="lote-filter-label">Lote</span>' + b('__ALL__', 'Total', entries.length);
-    lotes.forEach(l => { html += b(l, l, cnt[l]); });
-    if (cnt['']) html += b('', 'Sin lote', cnt['']);
+    let html = '<span class="lote-filter-label">Lote</span>' + b('__ALL__', 'Total');
+    lotes.forEach(l => { html += b(l, l); });
+    if (cnt['']) html += b('', 'Sin lote');
     fb.innerHTML = html;
-    fb.style.cssText = 'display:' + (entries.length ? 'flex' : 'none') + ';flex-wrap:wrap;gap:8px;margin:12px 0 4px';
-  }
+    fb.style.cssText = 'display:' + (lotes.length ? 'flex' : 'none') + ';flex-wrap:wrap;gap:8px;margin:12px 0 ' + (idFiltro === 'avanceLoteFilter' ? '14px' : '4px');
+  });
   const plan = {};
   entries.filter(e => window.PLAN_LOTE === '__ALL__' || e.lote === window.PLAN_LOTE).forEach(e => {
     const p = plan[e.isp] = plan[e.isp] || { puntos: 0, gabOk: 0, posTot: 0, posOk: 0, posPuntos: 0 };
@@ -1958,7 +1975,7 @@ function renderPlanFiberco() {
   });
   const orden = ['BIBOP', 'F2H', 'TELVISO', 'METROTEL'];
   const isps = Object.keys(plan).sort((a, b) => ((orden.indexOf(a) + 1) || 99) - ((orden.indexOf(b) + 1) || 99));
-  if (!isps.length) { box.innerHTML = '<div class="plan-empty">No hay puntos del plan Fiberco para este filtro.</div>'; return; }
+  if (!isps.length) { box.innerHTML = '<div class="plan-empty">No hay puntos del plan Fiberco en este lote.</div>'; return; }
   const nombre = { BIBOP: 'Bibop', F2H: 'F2H', TELVISO: 'Telviso', METROTEL: 'Metrotel' };
   const fila = (lbl, ok, tot, color) => {
     const pct = tot ? Math.round(ok / tot * 100) : 0;
@@ -2008,12 +2025,13 @@ function renderUpgrade(upg) {
   box.innerHTML = isps.map(i => tarjeta(nombre[i] || i, upg[i])).join('') + (isps.length > 1 ? tarjeta('Total upgrade', tot, 'total') : '');
 }
 
-document.getElementById('planLoteFilter').addEventListener('click', (e) => {
+['planLoteFilter', 'avanceLoteFilter'].forEach(idFiltro => document.getElementById(idFiltro).addEventListener('click', (e) => {
   const btn = e.target.closest('[data-plan-lote]');
   if (!btn) return;
   window.PLAN_LOTE = btn.dataset.planLote;
   renderPlanFiberco();
-});
+  buildAvanceISP({ isp: window._ISP_DATA || {} });
+}));
 
 // Sub-filtro por lote: aparece solo con un ISP elegido. "General" = todo el ISP.
 window.ACTIVE_LOTE = '__ALL__';
