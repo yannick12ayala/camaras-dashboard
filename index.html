@@ -1070,7 +1070,7 @@ function processRows(rows) {
     const tipo = st && st.planFiberco && st.planFiberco.value;
     if (!tipo) return;
     const e = { isp: ispResolved(r) || 'SIN ISP', lote: (st.lote && st.lote.value) ? String(st.lote.value) : '',
-                gabOk: stEq(r, 'gabineteEstado', 'si') ? 1 : 0, posTot: 0, posOk: 0, posPuntos: 0 };
+                gabTot: 1, gabOk: stEq(r, 'gabineteEstado', 'si') ? 1 : 0, posTot: 0, posOk: 0, posPuntos: 0 };
     if (tipo === 'gab_postes') {
       const c = n(r[k.col]) || 1;
       e.posPuntos = 1; e.posTot = c;
@@ -1079,6 +1079,16 @@ function processRows(rows) {
     planEntries.push(e);
   });
   window._PLAN_ENTRIES = planEntries;
+  // Proyecto completo (todos los puntos, todos los lotes): gabinetes y postes en UNIDADES,
+  // con el mismo criterio que las tarjetas de "Resumen general". Lo usan quienes ven todos los datos.
+  window._PROY_ENTRIES = dataRows.map(r => {
+    const st = SS[idOf(r)];
+    const gabTot = stEq(r, 'sinGabinete', 'si') ? 0 : n(r[k.gab]);
+    const posTot = n(r[k.col]);
+    return { isp: ispResolved(r) || 'SIN ISP', lote: (st && st.lote && st.lote.value) ? String(st.lote.value) : '',
+             gabTot, gabOk: stEq(r, 'gabineteEstado', 'si') ? gabTot : 0,
+             posTot, posOk: stEq(r, 'postes', 'si') ? posTot : 0, posPuntos: posTot ? 1 : 0 };
+  });
   renderPlanFiberco();
 
   // UPGRADE: puntos donde el ISP disponible en el lugar mejora el enlace (marcados con upgrade='si').
@@ -1953,7 +1963,10 @@ window.PLAN_LOTE = '__ALL__';
 function renderPlanFiberco() {
   const box = document.getElementById('planFibercoGrid');
   if (!box) return;
-  const entries = window._PLAN_ENTRIES || [];
+  // Quien ve todos los datos (no es usuario de un ISP): "Total" = todo el proyecto y cada lote filtra.
+  // Un usuario de ISP sigue viendo solo el plan Fiberco.
+  const todoProyecto = !window.USER_ISP;
+  const entries = (todoProyecto ? window._PROY_ENTRIES : window._PLAN_ENTRIES) || [];
   const num = l => parseInt(String(l).replace(/\D/g, ''), 10) || 999;  // "A adjudicar" va al final
   const cnt = window._LOTE_CNT || {};
   if (window.PLAN_LOTE !== '__ALL__' && !(window.PLAN_LOTE in cnt)) window.PLAN_LOTE = '__ALL__';
@@ -1970,12 +1983,12 @@ function renderPlanFiberco() {
   });
   const plan = {};
   entries.filter(e => window.PLAN_LOTE === '__ALL__' || e.lote === window.PLAN_LOTE).forEach(e => {
-    const p = plan[e.isp] = plan[e.isp] || { puntos: 0, gabOk: 0, posTot: 0, posOk: 0, posPuntos: 0 };
-    p.puntos += 1; p.gabOk += e.gabOk; p.posTot += e.posTot; p.posOk += e.posOk; p.posPuntos += e.posPuntos;
+    const p = plan[e.isp] = plan[e.isp] || { puntos: 0, gabTot: 0, gabOk: 0, posTot: 0, posOk: 0, posPuntos: 0 };
+    p.puntos += 1; p.gabTot += e.gabTot; p.gabOk += e.gabOk; p.posTot += e.posTot; p.posOk += e.posOk; p.posPuntos += e.posPuntos;
   });
   const orden = ['BIBOP', 'F2H', 'TELVISO', 'METROTEL'];
   const isps = Object.keys(plan).sort((a, b) => ((orden.indexOf(a) + 1) || 99) - ((orden.indexOf(b) + 1) || 99));
-  if (!isps.length) { box.innerHTML = '<div class="plan-empty">No hay puntos del plan Fiberco en este lote.</div>'; return; }
+  if (!isps.length) { box.innerHTML = '<div class="plan-empty">' + (todoProyecto ? 'No hay puntos en este lote.' : 'No hay puntos del plan Fiberco en este lote.') + '</div>'; return; }
   const nombre = { BIBOP: 'Bibop', F2H: 'F2H', TELVISO: 'Telviso', METROTEL: 'Metrotel' };
   const fila = (lbl, ok, tot, color) => {
     const pct = tot ? Math.round(ok / tot * 100) : 0;
@@ -1986,17 +1999,18 @@ function renderPlanFiberco() {
   // La meta de gabinetes es el cupo; si todavía faltan puntos por asignar, se indica.
   // Reparto final (todo Lote 1): Bibop 33 + 9 que completan los cupos que F2H y Telviso no llenaban.
   const CUPO = { BIBOP: 42, F2H: 30, TELVISO: 19, METROTEL: 9 };
-  const usaCupo = window.PLAN_LOTE === '__ALL__' || /^lote\s*1$/i.test(window.PLAN_LOTE);
-  isps.forEach(i => { plan[i].meta = usaCupo && CUPO[i] ? Math.max(CUPO[i], plan[i].puntos) : plan[i].puntos; });
+  const usaCupo = !todoProyecto && (window.PLAN_LOTE === '__ALL__' || /^lote\s*1$/i.test(window.PLAN_LOTE));
+  isps.forEach(i => { plan[i].meta = usaCupo && CUPO[i] ? Math.max(CUPO[i], plan[i].gabTot) : plan[i].gabTot; });
   const tarjeta = (titulo, p, cls) => `<div class="plan-card ${cls || ''}">
-    <h4>${titulo}<span>${p.meta} gabinetes${p.meta > p.puntos ? ` · <b style="color:var(--amber,#f5a623)">${p.meta - p.puntos} sin asignar</b>` : ''}</span></h4>
+    <h4>${titulo}<span>${p.meta} gabinetes${p.meta > p.gabTot ? ` · <b style="color:var(--amber,#f5a623)">${p.meta - p.gabTot} sin asignar</b>` : ''}</span></h4>
     ${fila('Gabinetes instalados', p.gabOk, p.meta, '#9b8afb')}
     ${p.posTot ? fila('Postes instalados', p.posOk, p.posTot, '#22d3ee')
                : '<div class="plan-row"><div class="pr-top"><span>Postes</span><span>no lleva</span></div></div>'}
   </div>`;
-  const tot = { puntos: 0, gabOk: 0, posTot: 0, posOk: 0, posPuntos: 0, meta: 0 };
+  const tot = { puntos: 0, gabTot: 0, gabOk: 0, posTot: 0, posOk: 0, posPuntos: 0, meta: 0 };
   isps.forEach(i => Object.keys(tot).forEach(f => tot[f] += plan[i][f]));
-  box.innerHTML = isps.map(i => tarjeta(nombre[i] || i, plan[i])).join('') + (isps.length > 1 ? tarjeta('Total plan', tot, 'total') : '');
+  if (!nombre['SIN ISP']) nombre['SIN ISP'] = 'Sin ISP';
+  box.innerHTML = isps.map(i => tarjeta(nombre[i] || i, plan[i])).join('') + (isps.length > 1 ? tarjeta(todoProyecto ? 'Total proyecto' : 'Total plan', tot, 'total') : '');
 }
 
 // Tarjetas UPGRADE por ISP (mismo estilo que el plan Fiberco).
