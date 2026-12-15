@@ -572,6 +572,7 @@
       <div class="metric-label">QA</div>
       <div class="metric-value"><span class="m-done" id="mQADone">—</span><span class="m-sep">/</span><span class="m-total" id="mQA">—</span></div>
       <div class="metric-sub" id="mQAPct">Aprobados p/ instalar cámara</div>
+      <div class="metric-sub" id="mQARev" style="margin-top:2px" hidden></div>
     </div>
   </div>
   <!-- Fila 2 · Resumen de cámaras (con Total dispositivos destacado) -->
@@ -1044,6 +1045,14 @@ function processRows(rows) {
   // 'vandalizado' el tendido no se considera operativo → cuenta como 0.
   const conectividadCount= dataRows.filter(r => stEq(r, 'conect', 'si') && !stEq(r, 'motivoConect', 'vandalizado')).length;
   const qaAprobados      = dataRows.filter(r => stEq(r, 'qaEstado', 'con')).length;
+  const qaRechazados     = dataRows.filter(r => stEq(r, 'qaEstado', 'sin')).length;
+  // Trabajo de QA: revisados = aprobados (positivo) + rechazados (negativo).
+  const elQARev = document.getElementById('mQARev');
+  if (elQARev) {
+    elQARev.hidden = qaAprobados + qaRechazados === 0;
+    elQARev.innerHTML = 'Revisados ' + (qaAprobados + qaRechazados) + ' · <span style="color:#3ecf8e">✔ ' + qaAprobados +
+      '</span> · <span style="color:#ff5c5c">✘ ' + qaRechazados + ' rechazado' + (qaRechazados === 1 ? '' : 's') + '</span>';
+  }
   // Puntos que por diseño no llevan gabinete (planilla de distribución)
   const sinGabCount      = dataRows.filter(r => stEq(r, 'sinGabinete', 'si')).length;
   const elGabSin = document.getElementById('mGabSin');
