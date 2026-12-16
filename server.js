@@ -349,6 +349,9 @@ function pickIds(obj, allowed) {
 }
 // Los ISP ven los lotes ya habilitados (Lote 1 y Lote 2); el resto lo ven como "A adjudicar".
 const LOTES_VISIBLES_ISP = new Set(['Lote 1', 'Lote 2']);
+// Orden propuesto de instalación de gabinetes (campo ordenIsp): qué ISP lo cargan y en qué lote.
+const ORDEN_ISPS = ['F2H', 'BIBOP'];
+const ORDEN_LOTE = 'Lote 2';
 const maskLote = v => (v && !LOTES_VISIBLES_ISP.has(v) ? 'A adjudicar' : v);
 function maskStatusesForIsp(obj) {
   const out = {};
@@ -1282,8 +1285,17 @@ async function handle(req, res) {
       const pid = String(peek.id || '').trim();
       const opera = sess.ops.some(i => idsForIsp(i).has(pid));
       const allowed = new Set([...(sess.isTecnico ? TEC_FIELDS : []), ...(opera ? ISP_FIELDS : []), ...(sess.isQA ? QA_FIELDS : [])]);
+      // Orden propuesto de instalación de gabinetes: solo F2H y Bibop, en sus puntos del Lote 2.
+      if (f === 'ordenIsp') {
+        const ispDelPunto = sess.ops.find(i => idsForIsp(i).has(pid));
+        const stP = loadStatuses()[pid] || {};
+        const loteP = stP.lote && stP.lote.value ? String(stP.lote.value) : '';
+        if (!ispDelPunto || !ORDEN_ISPS.includes(ispDelPunto)) return json(res, 403, { error: 'Solo F2H y Bibop pueden cargar el orden, en sus propios puntos' });
+        if (loteP !== ORDEN_LOTE) return json(res, 403, { error: 'El orden solo se carga en los puntos del ' + ORDEN_LOTE });
+        allowed.add('ordenIsp');
+      }
       // Campos que se pueden dejar vacíos (borrar texto / limpiar motivo); el resto vacío = PENDIENTE (solo admin).
-      const canEmpty = new Set(['motivoSinServicio', ...(opera ? ['motivoConect', 'numServicio', 'observacion'] : []), ...(sess.isQA ? ['qaMotivo', 'observacion'] : [])]);
+      const canEmpty = new Set(['motivoSinServicio', 'ordenIsp', ...(opera ? ['motivoConect', 'numServicio', 'observacion'] : []), ...(sess.isQA ? ['qaMotivo', 'observacion'] : [])]);
       if (!allowed.has(f)) return json(res, 403, { error: (!opera && ISP_FIELDS.includes(f) && sess.ops.length) ? 'Ese punto no es de un ISP en el que operes' : 'Tu perfil no puede modificar ese dato' });
       if (v === '' && !canEmpty.has(f)) return json(res, 403, { error: 'Solo un administrador puede volver a PENDIENTE' });
     }
@@ -1328,6 +1340,8 @@ async function handle(req, res) {
     closed.lote = ['','Lote 1','Lote 2','Lote 3','Lote 4','Lote 5','Lote 6','Lote 7','Lote 8','Lote 9','Lote 10'];
     closed.planFiberco = ['', 'gabinete', 'gab_postes'];
     closed.planOrden = ['', ...Array.from({ length: 200 }, (_, i) => String(i + 1))];
+    // Orden en que el ISP prefiere que Fiberco instale los gabinetes (lo cargan F2H y Bibop).
+    closed.ordenIsp = ['', ...Array.from({ length: 200 }, (_, i) => String(i + 1))];
     closed.upgrade = ['si', ''];
     closed.reasignar = ['si', ''];
     if (closed[field]) {

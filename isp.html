@@ -465,6 +465,18 @@ td.isp{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--ink-2);
 .pf-pin{width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font:700 11px/1 'JetBrains Mono',monospace; color:#fff; border:3px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.45)}
 .pf-pin.done{background:#22a565 !important}
 .pf-pin.postes{border-radius:6px}
+/* Orden de gabinetes propuesto por el ISP */
+#ordenMap{width:100%; height:calc(100vh - 300px); min-height:420px; border:1px solid var(--line); border-radius:var(--radius); z-index:1}
+.of-pin{width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; font:700 12px/1 'JetBrains Mono',monospace; color:#fff; border:3px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.of-pin.sin{background:#fff !important; color:#8b90a7; border-color:#8b90a7; border-style:dashed}
+.of-pin.dup{box-shadow:0 0 0 3px #ef4444, 0 1px 4px rgba(0,0,0,.45)}
+.of-pin.done{background:#22a565 !important}
+.of-form{display:flex; gap:6px; align-items:center; margin-top:8px}
+.of-form input{width:70px; padding:5px 6px; font:600 13px 'JetBrains Mono',monospace; border:1px solid #bbb; border-radius:6px}
+.of-form button{padding:5px 10px; border-radius:6px; border:1px solid #2563eb; background:#2563eb; color:#fff; font-weight:600; cursor:pointer}
+.of-form button.q{background:#fff; color:#C13B2A; border-color:#C13B2A}
+.of-msg{font-size:11.5px; color:#C13B2A; margin-top:4px; min-height:14px}
+.of-stats{font-size:13px; color:var(--ink-2); margin-left:auto}
 .pf-pop{font-family:'Inter',system-ui,sans-serif; font-size:12.5px; min-width:210px}
 .pf-pop .t{font-weight:700; font-size:13.5px; margin-bottom:6px}
 .pf-pop .r{display:flex; justify-content:space-between; gap:10px; padding:2px 0; border-bottom:1px solid #eee}
@@ -651,6 +663,7 @@ td.num-servicio, td.cantidad-mb, td.id-dispositivo, td.observacion-col, td.notif
   <nav class="tabs" id="tabs">
     <button class="tab active" data-tab="tabla">📋 Control de avance</button>
     <button class="tab" data-tab="mapa">🗺️ Mapa plan Fiberco LOTE 1</button>
+    <button class="tab" data-tab="orden" id="tabOrdenBtn" hidden>🔢 Orden de gabinetes LOTE 2</button>
     <button class="tab" data-tab="consulta">🔎 Consulta fases anteriores</button>
   </nav>
 
@@ -731,6 +744,23 @@ td.num-servicio, td.cantidad-mb, td.id-dispositivo, td.observacion-col, td.notif
       </table>
     </div></div>
     <div class="pm-note" id="ocNote"></div>
+  </section>
+
+  <!-- Solapa: orden de instalación de gabinetes que proponen F2H y Bibop (Lote 2) -->
+  <section id="tabOrden" hidden>
+    <div class="pm-bar">
+      <div class="pm-group" id="ofIsp">
+        <button class="pm-btn active" data-isp="BIBOP">Bibop</button>
+        <button class="pm-btn" data-isp="F2H">F2H</button>
+      </div>
+      <div class="pm-group">
+        <button class="pm-btn pm-xls" id="ofXls" title="Descargar el orden propuesto en Excel">⬇ Excel del orden</button>
+      </div>
+      <div class="of-stats" id="ofStats"></div>
+    </div>
+    <div id="ordenMap"></div>
+    <div class="pm-legend" id="ofLegend"></div>
+    <div class="pm-note">Tocá cada punto y poné el número de orden en que preferís que Fiberco instale el gabinete (1 = el primero). Ya viene sugerido el siguiente número libre. Si ponés un número que ya está usado, ese punto y los siguientes se corren un lugar (la lista queda siempre 1, 2, 3… sin huecos). Se guarda solo, sin enviar mail.</div>
   </section>
 
   <!-- Solapa: mapa del plan Fiberco -->
@@ -2615,6 +2645,7 @@ window.renderTable = render; // expuesto para el refresco automático
 window.getPlan = getPlan;
 window.getLote = getLote;
 window.getIspAsignado = getIspAsignado;
+window.saveField = saveField;   // lo usa el mapa de orden de gabinetes
 } // fin initFromData
 
 // Theme toggle
@@ -2656,6 +2687,7 @@ async function bootstrap() {
       // ISP donde opera un usuario que ve todo (el usuario de un ISP ya opera en el suyo por is-isp-user).
       window.USER_OPS = (!window.IS_ADMIN && !window.USER_ISP && me && Array.isArray(me.ops)) ? me.ops : [];
     } catch { window.IS_ADMIN = false; window.IS_TECNICO = false; window.USER_ISP = ''; window.IS_QA = false; window.USER_OPS = []; }
+    if (window.mostrarSolapaOrden) window.mostrarSolapaOrden();
     if (window.IS_QA || window.USER_OPS.length) {
       if (window.IS_QA) document.body.classList.add('is-qa');
       if (window.USER_OPS.length) document.body.classList.add('has-ops');
@@ -2790,12 +2822,138 @@ setInterval(async () => {
     if (document.querySelector('.estado-menu, tr.history-row, .foto-modal')) return;
     window.renderTable();
     if (window.renderPlanMap) window.renderPlanMap();
+    if (window.renderOrdenMap) window.renderOrdenMap();
   } catch (e) {
     // sin conexión: se reintenta en el próximo minuto
   } finally {
     _ispRefreshing = false;
   }
 }, 60 * 1000);
+
+// ── Orden de instalación de gabinetes propuesto por F2H y Bibop (Lote 2) ──
+// Cada ISP numera sus puntos del Lote 2 (1 = el que primero quiere que instale Fiberco).
+// Lo pueden cargar el admin y los usuarios de F2H / Bibop (en sus puntos); el servidor lo valida.
+(function(){
+  const ISPS = ['BIBOP', 'F2H'], LOTE = 'Lote 2';
+  const COLORS = { BIBOP: '#f59e0b', F2H: '#3b82f6' }, NAMES = { BIBOP: 'Bibop', F2H: 'F2H' };
+  let map = null, layer = null, fitted = false, fIsp = 'BIBOP';
+  const sv = (id, f) => { const s = window.SERVER_STATUS && window.SERVER_STATUS[id] && window.SERVER_STATUS[id][f]; return s && s.value ? String(s.value) : ''; };
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const misIsps = () => window.IS_ADMIN ? ISPS : ISPS.filter(i => i === window.USER_ISP || (window.USER_OPS || []).includes(i));
+  const puedeEditar = isp => !!window.IS_ADMIN || misIsps().includes(isp);
+  const ordenDe = id => parseInt(sv(id, 'ordenIsp'), 10) || 0;
+  // Puntos del ISP en el Lote 2 que llevan gabinete.
+  const puntos = isp => DATA.filter(r => getIspAsignado(r.id) === isp && getLote(r.id) === LOTE && sv(r.id, 'sinGabinete') !== 'si');
+  const conGeo = r => r.lat !== null && r.lon !== null && isFinite(r.lat) && isFinite(r.lon);
+  function siguiente(isp){
+    const usados = new Set(puntos(isp).map(r => ordenDe(r.id)).filter(Boolean));
+    let n = 1; while (usados.has(n)) n++; return n;
+  }
+  window.openOrdenMap = () => {
+    const mias = misIsps();
+    if (!mias.includes(fIsp)) fIsp = mias[0] || 'BIBOP';
+    // El usuario de un ISP solo ve el suyo; el admin elige entre Bibop y F2H.
+    document.querySelectorAll('#ofIsp [data-isp]').forEach(b => {
+      b.hidden = !mias.includes(b.dataset.isp);
+      b.classList.toggle('active', b.dataset.isp === fIsp);
+    });
+    drawSafe(); setTimeout(() => map && map.invalidateSize(), 50);
+  };
+  window.renderOrdenMap = () => { if (!$('tabOrden').hidden) drawSafe(); };
+  function popup(r, isp){
+    const o = ordenDe(r.id), edit = puedeEditar(isp);
+    return `<div class="pf-pop" data-of-id="${esc(r.id)}"><div class="t">${o ? 'Orden #' + o : 'Sin orden todavía'}</div>
+      <div class="r"><span>ID</span><b>${esc(r.id)}</b></div>
+      <div class="r"><span>Dirección</span><span>${esc(r.dir || '—')}</span></div>
+      <div class="r"><span>Barrio</span><span>${esc(r.barrio || '—')}</span></div>
+      <div class="r"><span>Gabinete</span>${sv(r.id, 'gabineteEstado') === 'si' ? '<span class="ok">✓ Instalado</span>' : '<span class="no">Pendiente</span>'}</div>
+      ${edit ? `<div class="of-form"><span>Orden</span><input type="number" min="1" max="200" value="${o || siguiente(isp)}">
+        <button type="button" class="g">Guardar</button>${o ? '<button type="button" class="q">Quitar</button>' : ''}</div><div class="of-msg"></div>` : ''}
+      <a href="https://www.google.com/maps?q=${r.lat.toFixed(6)},${r.lon.toFixed(6)}" target="_blank" rel="noopener">Ver en Google Maps</a></div>`;
+  }
+  // Ubica el punto en la posición "nuevo" de la lista (0 = quitarlo) y renumera 1, 2, 3… sin huecos:
+  // si el número ya estaba usado, los siguientes se corren un lugar. Solo se guardan los que cambian.
+  async function guardar(id, isp, nuevo, msgEl){
+    try {
+      const lista = puntos(isp).filter(r => r.id !== id && ordenDe(r.id))
+        .sort((a, b) => ordenDe(a.id) - ordenDe(b.id) || Number(a.id) - Number(b.id)).map(r => r.id);
+      if (nuevo) lista.splice(Math.min(nuevo, lista.length + 1) - 1, 0, id);
+      if (!nuevo && ordenDe(id)) await window.saveField(id, 'ordenIsp', '');
+      for (let i = 0; i < lista.length; i++) {
+        if (ordenDe(lista[i]) !== i + 1) await window.saveField(lista[i], 'ordenIsp', String(i + 1));
+      }
+      if (map) map.closePopup();
+      drawSafe();
+    } catch (e) { if (msgEl) msgEl.textContent = 'No se pudo guardar (' + e.message + ')'; }
+  }
+  function draw(){
+    if (typeof L === 'undefined') return;
+    if (!map) {
+      map = L.map('ordenMap', { center: [-34.458, -58.912], zoom: 12 });
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 19
+      }).addTo(map);
+      map.on('popupopen', ev => {
+        const el = ev.popup.getElement(), box = el && el.querySelector('[data-of-id]');
+        if (!box) return;
+        const id = box.dataset.ofId, inp = box.querySelector('input'), msg = box.querySelector('.of-msg');
+        const ok = () => {
+          const n = parseInt(inp.value, 10);
+          if (!(n >= 1 && n <= 200)) { msg.textContent = 'Poné un número del 1 al 200'; return; }
+          guardar(id, fIsp, n, msg);
+        };
+        const g = box.querySelector('button.g'), q = box.querySelector('button.q');
+        if (g) g.onclick = ok;
+        if (q) q.onclick = () => guardar(id, fIsp, 0, msg);
+        if (inp) { inp.onkeydown = e => { if (e.key === 'Enter') ok(); }; setTimeout(() => { inp.focus(); inp.select(); }, 30); }
+      });
+    }
+    if (map._popup && map.hasLayer(map._popup)) return;   // no redibujar mientras se edita
+    if (layer) layer.remove();
+    layer = L.featureGroup().addTo(map);
+    const pts = puntos(fIsp), geo = pts.filter(conGeo);
+    const cuenta = {}; pts.forEach(r => { const o = ordenDe(r.id); if (o) cuenta[o] = (cuenta[o] || 0) + 1; });
+    geo.sort((a, b) => ordenDe(b.id) - ordenDe(a.id)).forEach(r => {
+      const o = ordenDe(r.id), done = sv(r.id, 'gabineteEstado') === 'si';
+      const cls = 'of-pin' + (o ? '' : ' sin') + (o && cuenta[o] > 1 ? ' dup' : '') + (done ? ' done' : '');
+      const icon = L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -12],
+        html: `<div class="${cls}" style="background:${COLORS[fIsp]}">${o || '+'}</div>` });
+      L.marker([r.lat, r.lon], { icon, zIndexOffset: o ? 0 : 1000 }).bindPopup(popup(r, fIsp), { maxWidth: 300 }).addTo(layer);
+    });
+    if (!fitted && geo.length) { map.fitBounds(layer.getBounds().pad(0.08)); fitted = true; }
+    const nOrd = pts.filter(r => ordenDe(r.id)).length, sinGeo = pts.length - geo.length;
+    const dups = Object.keys(cuenta).filter(k => cuenta[k] > 1);
+    $('ofStats').innerHTML = `<b>${NAMES[fIsp]}</b> · ${LOTE}: <b>${nOrd}</b> de <b>${pts.length}</b> puntos con orden` +
+      (sinGeo ? ` · ${sinGeo} sin coordenada` : '') + (dups.length ? ` · <span style="color:var(--bad)">números repetidos: ${dups.join(', ')}</span>` : '');
+    $('ofLegend').innerHTML = `<span><span class="dot" style="background:${COLORS[fIsp]}"></span>Con orden (el número es el orden)</span>` +
+      '<span><span class="dot" style="background:#fff;border:2px dashed #8b90a7"></span>Sin orden todavía (+)</span>' +
+      '<span><span class="dot" style="background:#22a565"></span>Gabinete ya instalado</span>' +
+      (pts.length ? '' : `<span>No hay puntos de ${NAMES[fIsp]} en el ${LOTE}.</span>`);
+  }
+  const drawSafe = () => {
+    try { draw(); }
+    catch (e) { console.error('[orden gabinetes]', e); $('ofLegend').innerHTML = '<span style="color:var(--bad)">No se pudo dibujar el mapa: ' + esc(e.message) + '</span>'; }
+  };
+  $('ofIsp').addEventListener('click', e => {
+    const b = e.target.closest('[data-isp]'); if (!b) return;
+    fIsp = b.dataset.isp; fitted = false;
+    document.querySelectorAll('#ofIsp .pm-btn').forEach(x => x.classList.toggle('active', x === b));
+    if (map) map.closePopup();
+    drawSafe();
+  });
+  $('ofXls').addEventListener('click', () => {
+    const filas = [['ISP', 'Orden', 'ID', 'Dirección', 'Barrio', 'Localidad', 'Coordenadas', 'Gabinete']];
+    misIsps().forEach(isp => puntos(isp).sort((a, b) => (ordenDe(a.id) || 999) - (ordenDe(b.id) || 999) || Number(a.id) - Number(b.id)).forEach(r =>
+      filas.push([NAMES[isp], ordenDe(r.id) || '', r.id, r.dir || '', r.barrio || '', r.loc || '',
+        conGeo(r) ? r.lat.toFixed(6) + ', ' + r.lon.toFixed(6) : '', sv(r.id, 'gabineteEstado') === 'si' ? 'Instalado' : 'Pendiente'])));
+    const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(filas);
+    ws['!cols'] = [8, 7, 7, 34, 18, 14, 24, 11].map(w => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, ws, 'Orden gabinetes');
+    XLSX.writeFile(wb, 'Orden gabinetes ' + LOTE + '.xlsx');
+  });
+  // Mostrar la solapa solo a quien puede cargar el orden (admin, F2H, Bibop).
+  window.mostrarSolapaOrden = () => { const b = $('tabOrdenBtn'); if (b) b.hidden = !misIsps().length; };
+})();
 
 // ── Solapas + mapa del plan Fiberco ──────────────────────────────────────
 // Pin numerado con el orden de trabajo; color del ISP mientras está pendiente,
@@ -2878,6 +3036,8 @@ setInterval(async () => {
     $('tabMapa').hidden = !mapa;
     $('tabTabla').hidden = b.dataset.tab !== 'tabla';
     $('tabConsulta').hidden = b.dataset.tab !== 'consulta';
+    $('tabOrden').hidden = b.dataset.tab !== 'orden';
+    if (b.dataset.tab === 'orden' && window.openOrdenMap) window.openOrdenMap();
     // En Consulta se usa su propia exportación (Excel / PDF); se oculta la del Control de avance
     $('exportBtn').style.display = b.dataset.tab === 'consulta' ? 'none' : '';
     if (b.dataset.tab === 'consulta' && window.openConsulta) window.openConsulta();
