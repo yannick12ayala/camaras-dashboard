@@ -347,9 +347,9 @@ function pickIds(obj, allowed) {
   for (const k of Object.keys(obj || {})) if (allowed.has(String(k))) out[k] = obj[k];
   return out;
 }
-// Los ISP solo conocen el Lote 1; el resto de los lotes los ven como "A adjudicar".
-const LOTE_VISIBLE_ISP = 'Lote 1';
-const maskLote = v => (v && v !== LOTE_VISIBLE_ISP ? 'A adjudicar' : v);
+// Los ISP ven los lotes ya habilitados (Lote 1 y Lote 2); el resto lo ven como "A adjudicar".
+const LOTES_VISIBLES_ISP = new Set(['Lote 1', 'Lote 2']);
+const maskLote = v => (v && !LOTES_VISIBLES_ISP.has(v) ? 'A adjudicar' : v);
 function maskStatusesForIsp(obj) {
   const out = {};
   for (const id of Object.keys(obj)) {

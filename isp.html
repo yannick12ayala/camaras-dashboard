@@ -2669,9 +2669,9 @@ async function bootstrap() {
     if (window.USER_ISP) {
       document.body.classList.add('is-isp-user');
       const fI = document.getElementById('fISP'); if (fI) fI.style.display = 'none';
-      // Los ISP ven Lote 1 y el resto como "A adjudicar".
+      // Los ISP ven Lote 1 y Lote 2; el resto como "A adjudicar".
       const fL = document.getElementById('fLote');
-      if (fL) fL.innerHTML = '<option value="">Todos los lotes</option><option value="Lote 1">Lote 1</option><option value="A adjudicar">A adjudicar</option>';
+      if (fL) fL.innerHTML = '<option value="">Todos los lotes</option><option value="Lote 1">Lote 1</option><option value="Lote 2">Lote 2</option><option value="A adjudicar">A adjudicar</option>';
       const pm = document.getElementById('pmIsp'); if (pm) pm.style.display = 'none';
       const oc = document.getElementById('ocIsp'); if (oc) oc.style.display = 'none';
       const rb0 = document.querySelector('.ro-banner');
