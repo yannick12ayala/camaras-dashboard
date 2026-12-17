@@ -351,6 +351,9 @@ function pickIds(obj, allowed) {
 const LOTES_VISIBLES_ISP = new Set(['Lote 1', 'Lote 2']);
 // Orden propuesto de instalación de gabinetes (campo ordenIsp): qué ISP lo cargan y en qué lote.
 const ORDEN_ISPS = ['F2H', 'BIBOP'];
+// Usuarios que solo VEN el mapa de orden de gabinetes (ambos ISP), sin poder cargar números.
+const ORDEN_VER = ['fiberco', 'fernando', 'cordoba', 'herrera'];
+const veOrden = u => ORDEN_VER.some(n => String(u || '').toLowerCase().includes(n));
 const ORDEN_LOTE = 'Lote 2';
 const maskLote = v => (v && !LOTES_VISIBLES_ISP.has(v) ? 'A adjudicar' : v);
 function maskStatusesForIsp(obj) {
@@ -1164,7 +1167,7 @@ async function handle(req, res) {
     return redirect(res, '/login');
   }
 
-  if (m === 'GET' && url === '/api/me') return json(res, 200, { user: sess.username, isAdmin: sess.isAdmin, isTecnico: sess.isTecnico, isp: sess.isp, isQA: sess.isQA, ops: sess.ops, email: (DB.users[sess.username] || {}).email || '', mailOn: !!SMTP_HOST });
+  if (m === 'GET' && url === '/api/me') return json(res, 200, { user: sess.username, isAdmin: sess.isAdmin, isTecnico: sess.isTecnico, isp: sess.isp, isQA: sess.isQA, ops: sess.ops, verOrden: !sess.isp && veOrden(sess.username), email: (DB.users[sess.username] || {}).email || '', mailOn: !!SMTP_HOST });
   // IDs visibles para un usuario de ISP (null = sin restricción). Se calcula una vez por request.
   let _scope;
   const scope = () => (_scope !== undefined ? _scope : (_scope = sess.isp ? idsForIsp(sess.isp) : null));

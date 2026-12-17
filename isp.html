@@ -2686,6 +2686,7 @@ async function bootstrap() {
       window.IS_QA = !window.IS_ADMIN && !!(me && me.isQA);
       // ISP donde opera un usuario que ve todo (el usuario de un ISP ya opera en el suyo por is-isp-user).
       window.USER_OPS = (!window.IS_ADMIN && !window.USER_ISP && me && Array.isArray(me.ops)) ? me.ops : [];
+      window.VER_ORDEN = !!(me && me.verOrden);
     } catch { window.IS_ADMIN = false; window.IS_TECNICO = false; window.USER_ISP = ''; window.IS_QA = false; window.USER_OPS = []; }
     if (window.mostrarSolapaOrden) window.mostrarSolapaOrden();
     if (window.IS_QA || window.USER_OPS.length) {
@@ -2841,6 +2842,8 @@ setInterval(async () => {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const misIsps = () => window.IS_ADMIN ? ISPS : ISPS.filter(i => i === window.USER_ISP || (window.USER_OPS || []).includes(i));
   const puedeEditar = isp => !!window.IS_ADMIN || misIsps().includes(isp);
+  // ISP que se muestran: los propios, o los dos para el admin y los usuarios de solo lectura (Fiberco, etc.).
+  const verIsps = () => (window.IS_ADMIN || window.VER_ORDEN) ? ISPS : misIsps();
   const ordenDe = id => parseInt(sv(id, 'ordenIsp'), 10) || 0;
   // Puntos del ISP en el Lote 2 que llevan gabinete.
   const puntos = isp => DATA.filter(r => getIspAsignado(r.id) === isp && getLote(r.id) === LOTE && sv(r.id, 'sinGabinete') !== 'si');
@@ -2850,7 +2853,7 @@ setInterval(async () => {
     let n = 1; while (usados.has(n)) n++; return n;
   }
   window.openOrdenMap = () => {
-    const mias = misIsps();
+    const mias = verIsps();
     if (!mias.includes(fIsp)) fIsp = mias[0] || 'BIBOP';
     // El usuario de un ISP solo ve el suyo; el admin elige entre Bibop y F2H.
     document.querySelectorAll('#ofIsp [data-isp]').forEach(b => {
@@ -2943,7 +2946,7 @@ setInterval(async () => {
   });
   $('ofXls').addEventListener('click', () => {
     const filas = [['ISP', 'Orden', 'ID', 'Dirección', 'Barrio', 'Localidad', 'Coordenadas', 'Gabinete']];
-    misIsps().forEach(isp => puntos(isp).sort((a, b) => (ordenDe(a.id) || 999) - (ordenDe(b.id) || 999) || Number(a.id) - Number(b.id)).forEach(r =>
+    verIsps().forEach(isp => puntos(isp).sort((a, b) => (ordenDe(a.id) || 999) - (ordenDe(b.id) || 999) || Number(a.id) - Number(b.id)).forEach(r =>
       filas.push([NAMES[isp], ordenDe(r.id) || '', r.id, r.dir || '', r.barrio || '', r.loc || '',
         conGeo(r) ? r.lat.toFixed(6) + ', ' + r.lon.toFixed(6) : '', sv(r.id, 'gabineteEstado') === 'si' ? 'Instalado' : 'Pendiente'])));
     const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(filas);
@@ -2952,7 +2955,7 @@ setInterval(async () => {
     XLSX.writeFile(wb, 'Orden gabinetes ' + LOTE + '.xlsx');
   });
   // Mostrar la solapa solo a quien puede cargar el orden (admin, F2H, Bibop).
-  window.mostrarSolapaOrden = () => { const b = $('tabOrdenBtn'); if (b) b.hidden = !misIsps().length; };
+  window.mostrarSolapaOrden = () => { const b = $('tabOrdenBtn'); if (b) b.hidden = !verIsps().length; };
 })();
 
 // ── Solapas + mapa del plan Fiberco ──────────────────────────────────────
