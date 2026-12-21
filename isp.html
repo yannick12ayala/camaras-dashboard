@@ -2890,6 +2890,8 @@ setInterval(async () => {
     } catch (e) { if (msgEl) msgEl.textContent = 'No se pudo guardar (' + e.message + ')'; }
   }
   function draw(){
+    // Cantidad de gabinetes del Lote 2 de cada ISP, al lado del nombre.
+    document.querySelectorAll('#ofIsp [data-isp]').forEach(b => { b.textContent = `${NAMES[b.dataset.isp]} (${puntos(b.dataset.isp).length})`; });
     if (typeof L === 'undefined') return;
     if (!map) {
       map = L.map('ordenMap', { center: [-34.458, -58.912], zoom: 12 });
