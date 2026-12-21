@@ -354,8 +354,13 @@ const ORDEN_ISPS = ['F2H', 'BIBOP'];
 // Usuarios que solo VEN el mapa de orden de gabinetes (ambos ISP), sin poder cargar números.
 const ORDEN_VER = ['fiberco', 'fernando', 'cordoba', 'herrera'];
 // Ricardo Gutierrez: por usuario (rgutierrez, ricardo.gutierrez…) o por el email de su cuenta.
-const veOrden = (u, email) => ORDEN_VER.some(n => String(u || '').toLowerCase().includes(n))
+const veOrdenPorNombre = (u, email) => ORDEN_VER.some(n => String(u || '').toLowerCase().includes(n))
   || /^r(icardo)?[._ -]?gutierrez/i.test(String(u || '')) || /^rgutierrez@/i.test(String(email || '').trim());
+// Lo que se tilda en Admin → Usuarios (u.verOrden) manda; si nunca se tocó, vale la regla por nombre.
+const veOrden = name => {
+  const u = DB.users[name]; if (!u || u.isAdmin || ISP_LIST.includes(u.isp)) return false;
+  return typeof u.verOrden === 'boolean' ? u.verOrden : veOrdenPorNombre(name, u.email);
+};
 const ORDEN_LOTE = 'Lote 2';
 const maskLote = v => (v && !LOTES_VISIBLES_ISP.has(v) ? 'A adjudicar' : v);
 function maskStatusesForIsp(obj) {
@@ -1004,7 +1009,7 @@ async function handle(req, res) {
   if (url.startsWith('/api/admin/')) {
     if (!sess || !sess.isAdmin) return json(res, 403, { error: 'Solo el administrador' });
     if (m === 'GET' && url === '/api/admin/users') {
-      const users = Object.keys(DB.users).sort().map(name => ({ user: name, isAdmin: !!DB.users[name].isAdmin, isTecnico: !!DB.users[name].isTecnico, isp: DB.users[name].isp || '', isQA: !!DB.users[name].isQA, ops: DB.users[name].ops || [], email: DB.users[name].email || '', pending: !!DB.users[name].pending, isMain: name === ADMIN_USER }));
+      const users = Object.keys(DB.users).sort().map(name => ({ user: name, isAdmin: !!DB.users[name].isAdmin, isTecnico: !!DB.users[name].isTecnico, isp: DB.users[name].isp || '', isQA: !!DB.users[name].isQA, ops: DB.users[name].ops || [], verOrden: veOrden(name), email: DB.users[name].email || '', pending: !!DB.users[name].pending, isMain: name === ADMIN_USER }));
       return json(res, 200, { users });
     }
     // Perfil "Técnico de campo": puede cambiar postes, gabinete, energizado, instalación de cámara,
@@ -1040,6 +1045,16 @@ async function handle(req, res) {
       if (body.isQA) u.isQA = true; else delete u.isQA;
       saveUsers();
       return json(res, 200, { ok: true, user: name, isQA: !!u.isQA });
+    }
+    // Ver (sin editar) el mapa "Orden de gabinetes LOTE 2".
+    if (m === 'POST' && url === '/api/admin/set-ver-orden') {
+      const body = await readJson(req);
+      const name = norm(body.user);
+      const u = DB.users[name];
+      if (!u) return json(res, 404, { error: 'No existe' });
+      u.verOrden = !!body.verOrden;
+      saveUsers();
+      return json(res, 200, { ok: true, user: name, verOrden: u.verOrden });
     }
     // ISP donde opera un usuario que ve todo (ej.: auditor que además opera Telviso y Metrotel).
     if (m === 'POST' && url === '/api/admin/set-ops') {
@@ -1169,7 +1184,7 @@ async function handle(req, res) {
     return redirect(res, '/login');
   }
 
-  if (m === 'GET' && url === '/api/me') return json(res, 200, { user: sess.username, isAdmin: sess.isAdmin, isTecnico: sess.isTecnico, isp: sess.isp, isQA: sess.isQA, ops: sess.ops, verOrden: !sess.isp && veOrden(sess.username, (DB.users[sess.username] || {}).email), email: (DB.users[sess.username] || {}).email || '', mailOn: !!SMTP_HOST });
+  if (m === 'GET' && url === '/api/me') return json(res, 200, { user: sess.username, isAdmin: sess.isAdmin, isTecnico: sess.isTecnico, isp: sess.isp, isQA: sess.isQA, ops: sess.ops, verOrden: veOrden(sess.username), email: (DB.users[sess.username] || {}).email || '', mailOn: !!SMTP_HOST });
   // IDs visibles para un usuario de ISP (null = sin restricción). Se calcula una vez por request.
   let _scope;
   const scope = () => (_scope !== undefined ? _scope : (_scope = sess.isp ? idsForIsp(sess.isp) : null));
