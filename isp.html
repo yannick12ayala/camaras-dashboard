@@ -242,6 +242,7 @@ body.read-only .foto-modal .fm-upload{display:none}
    observaciones, fotos y "Cambio de estado". El resto sigue en modo consulta. */
 body.read-only.is-tecnico .status[data-postes-id],
 body.read-only.is-tecnico .status[data-gabinete-id],
+body.read-only.is-tecnico .status[data-cooler-id],
 body.read-only.is-tecnico .status[data-energizado-id],
 body.read-only.is-tecnico .status[data-estado-id],
 body.read-only.is-tecnico .observacion-input{pointer-events:auto; cursor:pointer; opacity:1}
@@ -251,6 +252,7 @@ body.read-only.is-tecnico .foto-modal .fm-upload{display:block}
 /* Usuario de ISP: postes, gabinete, energizado, conectividad ISP, N° de servicio, observaciones, fotos y Cambio de estado */
 body.read-only.is-isp-user .status[data-postes-id],
 body.read-only.is-isp-user .status[data-gabinete-id],
+body.read-only.is-isp-user .status[data-cooler-id],
 body.read-only.is-isp-user .status[data-energizado-id],
 body.read-only.is-isp-user .status[data-conect-id],
 body.read-only.is-isp-user .num-servicio-input,
@@ -270,6 +272,7 @@ body.read-only.has-ops .foto-modal .fm-upload{display:block}
 /* Operativo de uno o varios ISP (viendo todo): campos del ISP solo en las filas de esos ISP. */
 body.read-only.has-ops tr.ops-row .status[data-postes-id],
 body.read-only.has-ops tr.ops-row .status[data-gabinete-id],
+body.read-only.has-ops tr.ops-row .status[data-cooler-id],
 body.read-only.has-ops tr.ops-row .status[data-energizado-id],
 body.read-only.has-ops tr.ops-row .status[data-conect-id],
 body.read-only.has-ops tr.ops-row .num-servicio-input,
@@ -831,6 +834,9 @@ td.num-servicio, td.cantidad-mb, td.id-dispositivo, td.observacion-col, td.notif
       <option value="pend">Gabinete pendiente</option>
       <option value="vand">Gabinete vandalizado</option>
       <option value="nolleva">No lleva gabinete</option>
+      <option value="cool_si">Con cooler</option>
+      <option value="cool_no">Sin cooler</option>
+      <option value="cool_pend">Gabinete instalado, cooler pendiente</option>
     </select>
     <select id="fPlan" aria-label="Plan Fiberco">
       <option value="">Plan Fiberco</option>
@@ -883,6 +889,7 @@ td.num-servicio, td.cantidad-mb, td.id-dispositivo, td.observacion-col, td.notif
           <th data-k="coord">Coordenadas</th>
           <th class="status-col" data-k="postes">Postes</th>
           <th class="status-col" data-k="gabinete">Gabinete</th>
+          <th class="status-col" data-k="cooler" title="¿El gabinete tiene cooler?">Cooler</th>
           <th class="status-col" data-k="gabineteEnergizado">Energizado</th>
           <th data-k="gabNum">N° Gabinete</th>
           <th data-k="isp">ISP</th>
@@ -1334,6 +1341,25 @@ function stGabineteCell(id) {
          '</div></td>';
 }
 
+// ¿El gabinete tiene cooler? (algunos se instalan sin cooler)
+function getCooler(id) {
+  const s = window.SERVER_STATUS && window.SERVER_STATUS[id] && window.SERVER_STATUS[id].cooler;
+  return s && s.value ? s.value : ''; // '' | 'si' | 'no'
+}
+function stCoolerCell(id) {
+  if (esSinGabinete(id)) {
+    return '<td class="status-col"><span class="nolleva-badge" title="Este punto no lleva gabinete (según planilla de distribución)">NO LLEVA</span></td>';
+  }
+  const val = getCooler(id);
+  const s = window.SERVER_STATUS && window.SERVER_STATUS[id] && window.SERVER_STATUS[id].cooler;
+  const cls = val || 'pending';
+  const label = val === 'si' ? 'SÍ' : (val === 'no' ? 'NO' : 'PENDIENTE');
+  const tip = s ? (label + ' — por ' + s.by + ' el ' + fmtDateTime(s.at)) : 'Clic para indicar si el gabinete tiene cooler';
+  return '<td class="status-col"><div class="estado-wrap"><button class="status cooler ' + cls +
+         '" data-cooler-id="' + id + '" title="' + tip + '"><span class="dot"></span>' + label + '</button>' +
+         '</div></td>';
+}
+
 // Gabinete energizado (persistente en el server, compartido)
 function getEnergizado(id) {
   const s = window.SERVER_STATUS && window.SERVER_STATUS[id] && window.SERVER_STATUS[id].gabineteEnergizado;
@@ -1530,7 +1556,9 @@ function render(){
     if(flGab){
       const nolleva = val(r.id, 'sinGabinete') === 'si' || !(r.gab > 0), g = val(r.id, 'gabineteEstado');
       const ok = { lleva: !nolleva, inst: !nolleva && g === 'si', noinst: !nolleva && g === 'no',
-                   pend: !nolleva && !g, vand: !nolleva && g === 'vandalizado', nolleva }[flGab];
+                   pend: !nolleva && !g, vand: !nolleva && g === 'vandalizado', nolleva,
+                   cool_si: !nolleva && val(r.id, 'cooler') === 'si', cool_no: !nolleva && val(r.id, 'cooler') === 'no',
+                   cool_pend: !nolleva && g === 'si' && !val(r.id, 'cooler') }[flGab];
       if(!ok) return false;
     }
     // Filtro por plan Fiberco
@@ -1586,6 +1614,7 @@ function render(){
   rows.sort((a,b) => {
     let va, vb;
     if(STATUS_COLS.includes(sortK)){ va = a._st[sortK]; vb = b._st[sortK]; }
+    else if(sortK === 'cooler'){ va = getCooler(a.id); vb = getCooler(b.id); }
     else { va = a[sortK] ?? ''; vb = b[sortK] ?? ''; }
     if(sortK === 'id') return (Number(va) - Number(vb)) * sortDir;
     if(sortK === 'plan'){
@@ -1675,6 +1704,7 @@ function render(){
       </td>
       ${stPostesCell(r.id)}
       ${stGabineteCell(r.id)}
+      ${stCoolerCell(r.id)}
       ${stEnergizadoCell(r.id)}
       ${gabNumCell}
       ${ispCell(r.id)}
@@ -1761,6 +1791,7 @@ async function toggleHistoryRow(idTd) {
       lote:             'Lote',
       isp:              'ISP',
       gabNum:           'N° de gabinete',
+      cooler:           'Cooler',
     };
     const rowData = DATA.find(r => r.id === id);
     const ispDelPunto = rowData ? rowData.isp : '';
@@ -2246,6 +2277,7 @@ async function toggleEnergizado(id) {
 const CELL_RENDERERS = {
   postes:             (id) => stPostesCell(id),
   gabineteEstado:     (id) => stGabineteCell(id),
+  cooler:             (id) => stCoolerCell(id),
   gabineteEnergizado: (id) => stEnergizadoCell(id),
   conect:             (id) => stConectCell(id),
   estadoConect:       (id) => stEstadoCell(id),
@@ -2266,6 +2298,7 @@ async function saveField(id, field, value) {
   const selectorByField = {
     postes:             '[data-postes-id="'     + CSS.escape(id) + '"]',
     gabineteEstado:     '[data-gabinete-id="'   + CSS.escape(id) + '"]',
+    cooler:             '[data-cooler-id="'     + CSS.escape(id) + '"]',
     gabineteEnergizado: '[data-energizado-id="' + CSS.escape(id) + '"]',
     conect:             '[data-conect-id="'     + CSS.escape(id) + '"]',
     estadoConect:       '[data-estado-id="'     + CSS.escape(id) + '"]',
@@ -2278,6 +2311,7 @@ async function saveField(id, field, value) {
 }
 async function setPostes(id, value)    { try { await saveField(id, 'postes', value); }             catch (err) { alert('No se pudo guardar: ' + err.message); } }
 async function setGabinete(id, value)  { try { await saveField(id, 'gabineteEstado', value); }     catch (err) { alert('No se pudo guardar: ' + err.message); } }
+async function setCooler(id, value)   { try { await saveField(id, 'cooler', value); }             catch (err) { alert('No se pudo guardar: ' + err.message); } }
 async function setEnergizado(id, value){ try { await saveField(id, 'gabineteEnergizado', value); } catch (err) { alert('No se pudo guardar: ' + err.message); } }
 async function resetPendiente(id, field){
   if (!confirm('¿Restablecer este campo a PENDIENTE? Se guardará el cambio en el historial.')) return;
@@ -2483,8 +2517,8 @@ document.addEventListener('click', async (e) => {
     if (!window.IS_ADMIN) return;
     const wrap = resetBtnInMenu.closest('.estado-wrap');
     const field = resetBtnInMenu.dataset.resetField;
-    const anyRef = wrap && wrap.querySelector('[data-postes-id],[data-gabinete-id],[data-energizado-id],[data-conect-id],[data-estado-id],[data-qa-id]');
-    const id = anyRef ? (anyRef.dataset.postesId || anyRef.dataset.gabineteId || anyRef.dataset.energizadoId || anyRef.dataset.conectId || anyRef.dataset.estadoId || anyRef.dataset.qaId) : null;
+    const anyRef = wrap && wrap.querySelector('[data-postes-id],[data-gabinete-id],[data-cooler-id],[data-energizado-id],[data-conect-id],[data-estado-id],[data-qa-id]');
+    const id = anyRef ? (anyRef.dataset.postesId || anyRef.dataset.gabineteId || anyRef.dataset.coolerId || anyRef.dataset.energizadoId || anyRef.dataset.conectId || anyRef.dataset.estadoId || anyRef.dataset.qaId) : null;
     if (!id || !field) return;
     document.querySelectorAll('.estado-menu').forEach(m => m.remove());
     await resetPendiente(id, field);
@@ -2497,6 +2531,10 @@ document.addEventListener('click', async (e) => {
     if (window.IS_ADMIN || window.IS_TECNICO || window.USER_ISP || (window.USER_OPS || []).length) { openStateMenu(gabBtn, 'Gabinete', ['si','no'], 'gabineteEstado', v => setGabinete(gabBtn.dataset.gabineteId, v)); return; }
     await toggleGabinete(gabBtn.dataset.gabineteId); return;
   }
+
+  // ── Cooler del gabinete (SÍ / NO) ──
+  const coolBtn = e.target.closest && e.target.closest('[data-cooler-id]');
+  if (coolBtn) { openStateMenu(coolBtn, 'Cooler', ['si','no'], 'cooler', v => setCooler(coolBtn.dataset.coolerId, v)); return; }
 
   // ── Toggle Gabinete Energizado — mismo tratamiento ──
   const engBtn = e.target.closest && e.target.closest('[data-energizado-id]');
@@ -2571,7 +2609,7 @@ document.addEventListener('click', async (e) => {
       !e.target.closest('.estado-menu') &&
       !e.target.closest('[data-estado-id]') && !e.target.closest('[data-qa-id]') &&
       !e.target.closest('[data-postes-id]') && !e.target.closest('[data-gabinete-id]') &&
-      !e.target.closest('[data-energizado-id]') && !e.target.closest('[data-conect-id]')) {
+      !e.target.closest('[data-cooler-id]') && !e.target.closest('[data-energizado-id]') && !e.target.closest('[data-conect-id]')) {
     document.querySelectorAll('.estado-menu').forEach(m => m.remove());
   }
 
@@ -2696,7 +2734,7 @@ async function bootstrap() {
       const nom = { BIBOP: 'Bibop', F2H: 'F2H', TELVISO: 'Telviso', METROTEL: 'Metrotel' };
       const opsTxt = window.USER_OPS.map(i => nom[i] || i).join(' y ');
       if (rbq) rbq.innerHTML = (window.IS_QA ? '🎯 <b>Auditor QA:</b> ves todos los puntos y podés cargar <b>QA</b>, <b>observaciones</b> y <b>fotos</b> y enviar <b>Cambio de estado</b> en cualquiera. ' : '') +
-        (opsTxt ? '🏢 <b>Operativo de ' + opsTxt + ':</b> en esos puntos además podés cambiar <b>Postes, Gabinete, Energizado, Conectividad ISP y N° de servicio</b>. ' : '') + 'El resto es solo consulta.';
+        (opsTxt ? '🏢 <b>Operativo de ' + opsTxt + ':</b> en esos puntos además podés cambiar <b>Postes, Gabinete, Cooler, Energizado, Conectividad ISP y N° de servicio</b>. ' : '') + 'El resto es solo consulta.';
     }
     // Usuario de un ISP: el servidor solo manda sus puntos; ocultamos los selectores de ISP.
     if (window.USER_ISP) {
@@ -2708,13 +2746,13 @@ async function bootstrap() {
       const pm = document.getElementById('pmIsp'); if (pm) pm.style.display = 'none';
       const oc = document.getElementById('ocIsp'); if (oc) oc.style.display = 'none';
       const rb0 = document.querySelector('.ro-banner');
-      if (rb0) rb0.innerHTML = '🏢 <b>Usuario ' + window.USER_ISP + ':</b> ves solo tus puntos. Podés cambiar <b>Postes, Gabinete, Energizado, Conectividad ISP y N° de servicio</b>, cargar <b>fotos</b> y <b>observaciones</b> y enviar <b>Cambio de estado</b>. El resto es solo consulta.';
+      if (rb0) rb0.innerHTML = '🏢 <b>Usuario ' + window.USER_ISP + ':</b> ves solo tus puntos. Podés cambiar <b>Postes, Gabinete, Cooler, Energizado, Conectividad ISP y N° de servicio</b>, cargar <b>fotos</b> y <b>observaciones</b> y enviar <b>Cambio de estado</b>. El resto es solo consulta.';
     }
     document.body.classList.add(window.IS_ADMIN ? 'is-admin' : 'read-only');
     if (window.IS_TECNICO) {
       document.body.classList.add('is-tecnico');
       const rb = document.querySelector('.ro-banner');
-      if (rb) rb.innerHTML = (window.USER_ISP ? '<b>' + window.USER_ISP + '</b> · solo tus puntos. ' : '') + '🛠️ <b>Perfil técnico:</b> podés cambiar <b>Postes, Gabinete, Energizado e Instalación de cámara</b>, cargar <b>fotos</b> y <b>observaciones</b> y enviar <b>Cambio de estado</b>. El resto es solo consulta.';
+      if (rb) rb.innerHTML = (window.USER_ISP ? '<b>' + window.USER_ISP + '</b> · solo tus puntos. ' : '') + '🛠️ <b>Perfil técnico:</b> podés cambiar <b>Postes, Gabinete, Cooler, Energizado e Instalación de cámara</b>, cargar <b>fotos</b> y <b>observaciones</b> y enviar <b>Cambio de estado</b>. El resto es solo consulta.';
     }
     if (xlsxResp.status === 401) { location.href = '/login'; return; }
     if (!xlsxResp.ok) throw new Error('HTTP ' + xlsxResp.status);
@@ -3171,7 +3209,7 @@ setInterval(async () => {
   const tipoOf = r => TYPES.filter(t => r[t.field] > 0).map(t => (r[t.field] > 1 ? r[t.field] + 'x ' : '') + t.label).join(', ');
 
   const COLS = ['ID','Dirección','Barrio','Localidad','Tipo de cámara','MB','Coordenadas','ISP','Lote','Plan Fiberco','N° gabinete',
-                'Cant. postes','Postes','Cant. gabinetes','Gabinete','Energizado','Conectividad ISP','Instalación cámara','QA','ID dispositivo'];
+                'Cant. postes','Postes','Cant. gabinetes','Gabinete','Cooler','Energizado','Conectividad ISP','Instalación cámara','QA','ID dispositivo'];
   const gabCant = r => stv(r.id,'sinGabinete') === 'si' ? 0 : (r.gab || 0);
   function rowOf(r){
     const id = r.id;
@@ -3184,7 +3222,7 @@ setInterval(async () => {
       (p => p.tipo ? 'Orden de trabajo #' + String(p.orden).padStart(2, '0') + (p.tipo === 'gab_postes' ? ' + postes' : '') : '')(getPlan(id)),
       r.gabNum || '',
       r.cols || 0, r.cols ? siNo(stv(id,'postes')) : 'NO LLEVA',
-      gabCant(r), gab, siNo(stv(id,'gabineteEnergizado')), conect,
+      gabCant(r), gab, stv(id,'sinGabinete') === 'si' ? 'NO LLEVA' : siNo(stv(id,'cooler')), siNo(stv(id,'gabineteEnergizado')), conect,
       conMot(stv(id,'estadoConect'), stv(id,'motivoSinServicio')),
       conMot(stv(id,'qaEstado'), stv(id,'qaMotivo')).replace('CON SERVICIO','APROBADO').replace('SIN SERVICIO','RECHAZADO'),
       stv(id,'idDispositivo') ];
@@ -3260,7 +3298,7 @@ setInterval(async () => {
 
   function exportXls(){
     const sel = seleccionados(), wb = XLSX.utils.book_new();
-    const widths = [6,30,18,16,18,6,24,10,9,20,10,8,10,10,12,10,26,30,26,16].map(w => ({ wch: w }));
+    const widths = [6,30,18,16,18,6,24,10,9,20,10,8,10,10,12,10,10,26,30,26,16].map(w => ({ wch: w }));
     const addSheet = (name, rows) => {
       const ws = XLSX.utils.aoa_to_sheet([COLS, ...rows.map(rowOf)]);
       ws['!cols'] = widths; ws['!autofilter'] = { ref: ws['!ref'] };

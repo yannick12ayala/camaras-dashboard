@@ -137,7 +137,7 @@
     (d.users||[]).forEach(u=>{
       const tr = document.createElement('tr');
       const tipo = u.isAdmin ? '<span class="tag admin">admin</span>'
-                 : u.isTecnico ? '<span class="tag tec" title="Puede cambiar postes, gabinete, energizado, instalación de cámara, fotos, observaciones y enviar Cambio de estado">técnico</span>'
+                 : u.isTecnico ? '<span class="tag tec" title="Puede cambiar postes, gabinete, cooler, energizado, instalación de cámara, fotos, observaciones y enviar Cambio de estado">técnico</span>'
                  : 'usuario';
       const tipoQA = (!u.isAdmin && u.isQA) ? ' <span class="tag qa" title="Ve todos los puntos y carga QA, observaciones y fotos en cualquiera">auditor QA</span>' : '';
       const estado = u.pending ? '<span class="tag pend">pendiente</span>' : '<span class="tag act">activo</span>';
@@ -160,7 +160,7 @@
         ? '<span style="color:var(--text2)">Todos</span>'
         : '<select class="isp-sel" data-setisp="'+u.user+'">' + ISPS.map(([v,l]) => '<option value="'+v+'"'+((u.isp||'')===v?' selected':'')+'>'+l+'</option>').join('') + '</select>'
           // Si ve todo, puede operar igual en uno o varios ISP
-          + (u.isp ? '' : '<div class="ops-box" title="ISP en los que opera (postes, gabinete, energizado, conectividad ISP, N° de servicio)">Opera en: '
+          + (u.isp ? '' : '<div class="ops-box" title="ISP en los que opera (postes, gabinete, cooler, energizado, conectividad ISP, N° de servicio)">Opera en: '
               + ISPS.slice(1).map(([v,l]) => '<label><input type="checkbox" data-setops="'+u.user+'" value="'+v+'"'+((u.ops||[]).includes(v)?' checked':'')+'>'+l+'</label>').join('') + '</div>'
               + '<div class="ops-box" title="Ve la solapa Orden de gabinetes LOTE 2 en Control de avance, sin poder cambiar los números"><label><input type="checkbox" data-setverorden="'+u.user+'"'+(u.verOrden?' checked':'')+'>Ve orden de gabinetes LOTE 2</label></div>');
       const mail = u.email ? '<div style="font-size:11.5px;color:var(--text2);margin-top:2px">'+u.email.replace(/[&<>"]/g,'')+'</div>' : '<div style="font-size:11.5px;color:var(--amber);margin-top:2px">sin mail</div>';
@@ -196,7 +196,7 @@
     if (setTec){
       const makeTec = e.target.getAttribute('data-val') === '1';
       if(!confirm(makeTec
-        ? '¿Hacer técnico a "' + setTec + '"?\n\nVa a poder cambiar en el Control de avance: postes, gabinete, energizado, instalación de cámara, fotos, observaciones y enviar "Cambio de estado". El resto lo sigue viendo en modo consulta.'
+        ? '¿Hacer técnico a "' + setTec + '"?\n\nVa a poder cambiar en el Control de avance: postes, gabinete, cooler, energizado, instalación de cámara, fotos, observaciones y enviar "Cambio de estado". El resto lo sigue viendo en modo consulta.'
         : '¿Quitar el perfil técnico a "' + setTec + '"? Vuelve a modo consulta.'))return;
       const d = await (await fetch('/api/admin/set-tecnico',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:setTec,isTecnico:makeTec})})).json();
       if(d.ok) load(); else alert(d.error||'Error');
@@ -241,7 +241,7 @@
     if (!user) return;
     const isp = e.target.value;
     const ok = confirm(isp
-      ? '¿Limitar a "' + user + '" a los puntos de ' + isp + '?\n\nEn el dashboard y el Control de avance va a ver solo los puntos de ' + isp + '. En esos puntos podrá cambiar postes, gabinete, energizado, conectividad ISP y N° de servicio, cargar fotos y observaciones y enviar Cambio de estado.'
+      ? '¿Limitar a "' + user + '" a los puntos de ' + isp + '?\n\nEn el dashboard y el Control de avance va a ver solo los puntos de ' + isp + '. En esos puntos podrá cambiar postes, gabinete, cooler, energizado, conectividad ISP y N° de servicio, cargar fotos y observaciones y enviar Cambio de estado.'
       : '¿Quitar el límite de ISP a "' + user + '"? Va a ver todos los puntos.');
     if (!ok) { load(); return; }
     const d = await (await fetch('/api/admin/set-isp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user,isp})})).json();

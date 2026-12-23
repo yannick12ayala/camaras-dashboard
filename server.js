@@ -626,6 +626,7 @@ async function notifyChangesSummary({ id, cam, by, entries }) {
     conect:            'Conectividad ISP',
     motivoConect:      'Motivo (Conectividad)',
     gabineteEstado:    'Gabinete',
+    cooler:            'Cooler',
     gabineteEnergizado:'Energizado',
     numServicio:       'N° de servicio',
     cantidadMB:        'Cantidad de MB',
@@ -1292,8 +1293,8 @@ async function handle(req, res) {
   if (m === 'POST' && (url === '/api/status' || url === '/api/status/notify' || url === '/api/photo') && !sess.isAdmin) {
     // Usuarios de ISP: postes, gabinete, energizado, conectividad ISP (+ motivo), N° de servicio,
     // observaciones, fotos y "Cambio de estado" — solo en los puntos de su ISP (se valida más abajo).
-    const ISP_FIELDS = ['postes', 'gabineteEstado', 'gabineteEnergizado', 'conect', 'motivoConect', 'numServicio', 'observacion'];
-    const TEC_FIELDS = ['postes', 'gabineteEstado', 'gabineteEnergizado', 'estadoConect', 'motivoSinServicio', 'observacion'];
+    const ISP_FIELDS = ['postes', 'gabineteEstado', 'cooler', 'gabineteEnergizado', 'conect', 'motivoConect', 'numServicio', 'observacion'];
+    const TEC_FIELDS = ['postes', 'gabineteEstado', 'cooler', 'gabineteEnergizado', 'estadoConect', 'motivoSinServicio', 'observacion'];
     const QA_FIELDS = ['qaEstado', 'qaMotivo', 'observacion'];
     if (!sess.isTecnico && !sess.isp && !sess.isQA && !sess.ops.length) return json(res, 403, { error: 'Solo un administrador puede modificar el Control de avance' });
     if (url === '/api/status') {
@@ -1339,6 +1340,8 @@ async function handle(req, res) {
       // por regla auto (onu_alarmada, fibra_cortada — vienen de "Instalación
       // de cámara"): no se ofrecen como opción del técnico en Conectividad ISP.
       motivoConect: ['en_servicio', 'con_ups', 'sin_energia', 'vandalizado', 'onu_alarmada', 'fibra_cortada', 'falla_enrutamiento', ''],
+      // ¿El gabinete tiene cooler? Algunos se instalan sin cooler.
+      cooler: ['si', 'no', ''],
       // Gabinete energizado (independiente del gabinete instalado)
       gabineteEnergizado: ['si', 'no', ''],
       // Estado del gabinete físico (compartido/persistente). 'vandalizado' se
