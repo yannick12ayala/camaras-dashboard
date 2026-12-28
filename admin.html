@@ -137,7 +137,7 @@
     (d.users||[]).forEach(u=>{
       const tr = document.createElement('tr');
       const tipo = u.isAdmin ? '<span class="tag admin">admin</span>'
-                 : u.isTecnico ? '<span class="tag tec" title="Puede cambiar postes, gabinete, cooler, energizado, instalación de cámara, fotos, observaciones y enviar Cambio de estado">técnico</span>'
+                 : u.isTecnico ? '<span class="tag tec" title="Puede cambiar postes, gabinete, cooler, energizado, instalación de cámara, fotos, observaciones, enviar Cambio de estado y, si no está limitado a un ISP, completar Entrega de cámaras">técnico</span>'
                  : 'usuario';
       const tipoQA = (!u.isAdmin && u.isQA) ? ' <span class="tag qa" title="Ve todos los puntos y carga QA, observaciones y fotos en cualquiera">auditor QA</span>' : '';
       const estado = u.pending ? '<span class="tag pend">pendiente</span>' : '<span class="tag act">activo</span>';

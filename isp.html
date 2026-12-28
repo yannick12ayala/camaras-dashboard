@@ -486,6 +486,22 @@ td.isp{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--ink-2);
 .pf-pop .r span:first-child{color:#777}
 .pf-pop .ok{color:#1E9E4A; font-weight:600}
 .pf-pop .no{color:#C13B2A; font-weight:600}
+/* Entrega de cámaras para configurar */
+#enTbl td{padding:5px 6px; vertical-align:top}
+#enTbl td.en-n{padding:12px; font-family:'JetBrains Mono',monospace; color:var(--muted)}
+#enTbl input,#enTbl select{font:inherit; font-size:13px; width:100%; padding:6px 7px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink)}
+#enTbl input:focus,#enTbl select:focus{outline:none; border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft)}
+#enTbl .en-id{min-width:170px} #enTbl .en-tipo{min-width:130px} #enTbl .en-serie{min-width:130px}
+#enTbl .en-f{min-width:138px} #enTbl .en-cam{min-width:100px} #enTbl .en-obs{min-width:220px}
+#enTbl .en-dir{font-size:11.5px; color:var(--muted); margin:3px 2px 0; line-height:1.3}
+#enTbl .en-dir.mal{color:var(--bad)}
+#enTbl .ok{border-color:var(--good)} #enTbl .mal-inp{border-color:var(--bad); background:var(--bad-soft)}
+#enTbl tr.nueva td{background:var(--accent-soft)}
+#enTbl .en-x{border:none; background:transparent; color:var(--bad); cursor:pointer; font-size:14px; padding:7px}
+body:not(.is-admin) #enTbl .en-del{display:none}
+.en-msg{font-size:13px; color:var(--ink-2); margin:0 0 8px}
+.en-msg:empty{display:none}
+.en-msg.mal{color:var(--bad); font-weight:600}
 /* Consulta de fases anteriores */
 .oc-filters select{min-width:150px}
 .oc-topbar{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin:0 0 12px}
@@ -668,6 +684,7 @@ td.num-servicio, td.cantidad-mb, td.id-dispositivo, td.observacion-col, td.notif
     <button class="tab" data-tab="mapa">🗺️ Mapa plan Fiberco LOTE 1</button>
     <button class="tab" data-tab="orden" id="tabOrdenBtn" hidden>🔢 Orden de gabinetes LOTE 2</button>
     <button class="tab" data-tab="consulta">🔎 Consulta fases anteriores</button>
+    <button class="tab" data-tab="entregas" id="tabEntregasBtn" hidden>📦 Entrega de cámaras</button>
   </nav>
 
   <!-- Chat flotante entre ISP, técnicos y municipio -->
@@ -764,6 +781,36 @@ td.num-servicio, td.cantidad-mb, td.id-dispositivo, td.observacion-col, td.notif
     <div id="ordenMap"></div>
     <div class="pm-legend" id="ofLegend"></div>
     <div class="pm-note">Tocá cada punto y poné el número de orden en que preferís que Fiberco instale el gabinete (1 = el primero). Ya viene sugerido el siguiente número libre. Si ponés un número que ya está usado, ese punto y los siguientes se corren un lugar (la lista queda siempre 1, 2, 3… sin huecos). Se guarda solo, sin enviar mail.</div>
+  </section>
+
+  <!-- Solapa: entrega de cámaras para configurar (solo Técnica y admin) -->
+  <section id="tabEntregas" hidden>
+    <div class="filters">
+      <input type="search" id="enQ" class="grow" placeholder="Buscar por ID, dirección, N° de serie, ID de cámara u observación…">
+      <select id="enTipo" aria-label="Tipo de cámara"><option value="">Todos los tipos</option></select>
+      <select id="enEst" aria-label="Estado"></select>
+    </div>
+    <div class="pm-bar">
+      <div class="pm-group">
+        <button class="pm-btn ch-primary" id="enAdd" type="button">+ Agregar cámara</button>
+        <button class="pm-btn" id="enImp" type="button" title="Cargar las filas de la planilla de Excel. Las que ya están no se tocan.">⬆ Importar planilla</button>
+        <button class="pm-btn pm-xls" id="enXls" type="button" title="Descargar las filas que se ven con los filtros actuales">⬇ Excel</button>
+        <input type="file" id="enFile" accept=".xlsx,.xls" hidden>
+      </div>
+      <div class="of-stats" id="enStats"></div>
+    </div>
+    <div class="en-msg" id="enMsg" role="status"></div>
+    <div class="tbl-wrap"><div class="tbl-scroll">
+      <table id="enTbl">
+        <thead><tr>
+          <th class="no-sort">Nro</th><th class="no-sort">ID del proyecto</th><th class="no-sort">Tipo de cámara</th><th class="no-sort">N° de serie</th>
+          <th class="no-sort">Entrega p/ configurar</th><th class="no-sort">Entrega configurada</th><th class="no-sort">ID cámara</th>
+          <th class="no-sort">Entrega a Fiberco</th><th class="no-sort">Instalación</th><th class="no-sort">Observaciones</th><th class="no-sort en-del"></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div></div>
+    <div class="pm-note">Una fila por cámara. Cada dato se guarda solo al salir de la celda. Las últimas cargadas aparecen arriba.</div>
   </section>
 
   <!-- Solapa: mapa del plan Fiberco -->
@@ -2725,6 +2772,7 @@ async function bootstrap() {
       // ISP donde opera un usuario que ve todo (el usuario de un ISP ya opera en el suyo por is-isp-user).
       window.USER_OPS = (!window.IS_ADMIN && !window.USER_ISP && me && Array.isArray(me.ops)) ? me.ops : [];
       window.VER_ORDEN = !!(me && me.verOrden);
+      $('tabEntregasBtn').hidden = !(me && me.verEntregas);
     } catch { window.IS_ADMIN = false; window.IS_TECNICO = false; window.USER_ISP = ''; window.IS_QA = false; window.USER_OPS = []; }
     if (window.mostrarSolapaOrden) window.mostrarSolapaOrden();
     if (window.IS_QA || window.USER_OPS.length) {
@@ -2998,6 +3046,169 @@ setInterval(async () => {
   window.mostrarSolapaOrden = () => { const b = $('tabOrdenBtn'); if (b) b.hidden = !verIsps().length; };
 })();
 
+// ── Entrega de cámaras para configurar (solo Técnica y admin; el servidor lo valida) ──
+(function(){
+  const CAMPOS = ['proyecto', 'tipo', 'serie', 'fEntrega', 'fConfig', 'camId', 'fFiberco', 'fInstal', 'obs'];
+  const HEAD = ['Nro', 'ID seleccionado del proyecto', 'Tipo de Cámara', 'Nro de Serie', 'Fecha de entrega P/configurar', 'Fecha de entrega Configurada', 'ID Camara', 'Fecha de entrega a Fiberco', 'Fecha de Instalación', 'Observaciones'];
+  const ESTADOS = [['conf', 'A configurar'], ['lista', 'Configuradas, sin entregar a Fiberco'], ['fib', 'En Fiberco, sin instalar'], ['inst', 'Instaladas']];
+  const CORTO = { conf: 'a configurar', lista: 'configuradas', fib: 'en Fiberco', inst: 'instaladas' };
+  let filas = [], borradores = [], sig = 0;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const body = document.querySelector('#enTbl tbody');
+  const punto = id => DATA.find(r => r.id === String(id || ''));
+  const estado = f => f.fInstal ? 'inst' : f.fFiberco ? 'fib' : f.fConfig ? 'lista' : 'conf';
+  const msg = (t, mal) => { $('enMsg').textContent = t || ''; $('enMsg').classList.toggle('mal', !!mal); };
+  async function api(path, data){
+    const r = await fetch('/api/entregas' + path, data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : { cache: 'no-store' });
+    if (r.status === 401) { location.href = '/login'; throw new Error('La sesión venció'); }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Error ' + r.status);
+    return d;
+  }
+  function dirHtml(id){
+    if (!id) return '';
+    const p = punto(id);
+    return p ? `<div class="en-dir">${esc([p.dir, p.barrio, p.loc].filter(Boolean).join(' · '))}</div>` : '<div class="en-dir mal">Ese ID no está en el proyecto</div>';
+  }
+  const tipos = () => [...new Set([...TYPES.map(t => t.label), ...filas.map(f => f.tipo).filter(Boolean)])];
+  function filaHtml(f){
+    const inp = (k, extra) => `<input data-k="${k}" value="${esc(f[k] || '')}" ${extra || ''}>`;
+    const fecha = (k, l) => `<td class="en-f">${inp(k, `type="date" min="2020-01-01" max="2099-12-31" aria-label="${l}"`)}</td>`;
+    const opts = [...new Set([...tipos(), ...(f.tipo ? [f.tipo] : [])])];
+    const quien = f.at ? `Último cambio: ${f.by} · ${new Date(f.at).toLocaleString('es-AR')}` : '';
+    return `<tr data-key="${f.key || f.n}" class="${f.key ? 'nueva' : ''}">
+      <td class="en-n" title="${esc(quien)}">${f.n || 'Nueva'}</td>
+      <td class="en-id">${inp('proyecto', 'inputmode="numeric" maxlength="6" placeholder="Ej: 2002" aria-label="ID del proyecto"')}${dirHtml(f.proyecto)}</td>
+      <td class="en-tipo"><select data-k="tipo" aria-label="Tipo de cámara"><option value="">—</option>${opts.map(t => `<option${t === f.tipo ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></td>
+      <td class="en-serie">${inp('serie', 'class="mono" maxlength="40" aria-label="N° de serie"')}</td>
+      ${fecha('fEntrega', 'Fecha de entrega para configurar')}${fecha('fConfig', 'Fecha de entrega configurada')}
+      <td class="en-cam">${inp('camId', 'class="mono" maxlength="30" aria-label="ID de cámara"')}</td>
+      ${fecha('fFiberco', 'Fecha de entrega a Fiberco')}${fecha('fInstal', 'Fecha de instalación')}
+      <td class="en-obs">${inp('obs', `maxlength="500" title="${esc(f.obs || '')}" aria-label="Observaciones"`)}</td>
+      <td class="en-del"><button type="button" class="en-x" title="Borrar fila" aria-label="Borrar fila">🗑</button></td></tr>`;
+  }
+  function visibles(conEstado){
+    const q = $('enQ').value.trim().toLowerCase(), t = $('enTipo').value, e = conEstado ? $('enEst').value : '';
+    return filas.filter(f => {
+      if (t && f.tipo !== t) return false;
+      if (e && estado(f) !== e) return false;
+      if (!q) return true;
+      const p = punto(f.proyecto) || {};
+      return [f.n, f.proyecto, f.serie, f.camId, f.obs, p.dir, p.barrio, p.loc].some(x => String(x || '').toLowerCase().includes(q));
+    }).sort((a, b) => b.n - a.n);
+  }
+  function resumen(){
+    const c = { conf: 0, lista: 0, fib: 0, inst: 0 }, base = visibles(false);
+    base.forEach(f => c[estado(f)]++);
+    $('enStats').innerHTML = `<b>${base.length}</b> cámaras · ` + ESTADOS.map(([k]) => `<b>${c[k]}</b> ${CORTO[k]}`).join(' · ');
+    const sel = $('enTipo').value;
+    $('enTipo').innerHTML = '<option value="">Todos los tipos</option>' + tipos().map(t => `<option${t === sel ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  }
+  function draw(){
+    resumen();
+    const vis = visibles(true);
+    body.innerHTML = [...borradores].reverse().concat(vis).map(filaHtml).join('') ||
+      `<tr><td colspan="11" class="ch-empty">${filas.length ? 'No hay cámaras con esos filtros.' : 'Todavía no hay cámaras cargadas. Agregá una o importá la planilla.'}</td></tr>`;
+  }
+  // Un pedido por vez, así dos cambios seguidos en una fila nueva no crean dos filas.
+  let cola = Promise.resolve(), pendientes = 0;
+  function guardar(tr, el){
+    const k = el.dataset.k, valor = el.value.trim(), key = tr.dataset.key;
+    pendientes++;
+    cola = cola.then(async () => {
+      const f = borradores.find(x => x.key === key || x.antes === key) || filas.find(x => String(x.n) === key || x.antes === key);
+      if (!f || (f[k] || '') === valor) { if (el.classList.contains('mal-inp')) { el.classList.remove('mal-inp'); msg(''); } return; }
+      try {
+        const d = await api('', { n: f.n || undefined, campos: { [k]: valor } });
+        if (f.key) {   // la fila nueva ya tiene número
+          borradores = borradores.filter(x => x !== f);
+          f.antes = f.key; delete f.key; filas.push(f);
+          tr.dataset.key = d.fila.n; tr.classList.remove('nueva'); tr.querySelector('.en-n').textContent = d.fila.n;
+        }
+        Object.assign(f, d.fila);
+        el.value = f[k] || ''; el.classList.remove('mal-inp'); el.classList.add('ok'); setTimeout(() => el.classList.remove('ok'), 1500);
+        if (k === 'proyecto') { const v = tr.querySelector('.en-dir'); if (v) v.remove(); el.insertAdjacentHTML('afterend', dirHtml(f.proyecto)); }
+        msg(''); resumen();
+      } catch (e) { el.classList.add('mal-inp'); msg('No se guardó: ' + e.message, true); }
+    }).finally(() => { pendientes--; });
+  }
+  body.addEventListener('change', e => { const el = e.target.closest('[data-k]'); if (el) guardar(el.closest('tr'), el); });
+  body.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) e.target.blur(); });
+  body.addEventListener('click', async e => {
+    const x = e.target.closest('.en-x'); if (!x) return;
+    const key = x.closest('tr').dataset.key;
+    await cola;
+    const b = borradores.find(f => f.key === key);
+    if (b) { borradores = borradores.filter(f => f !== b); draw(); return; }
+    const f = filas.find(r => String(r.n) === key || r.antes === key); if (!f) return;
+    if (!confirm(`¿Borrar la fila ${f.n}${f.serie ? ' (serie ' + f.serie + ')' : ''}?`)) return;
+    try { await api('/borrar', { n: f.n }); filas = filas.filter(r => r !== f); msg(''); draw(); }
+    catch (err) { msg('No se borró: ' + err.message, true); }
+  });
+  async function cargar(){
+    try { const d = await api(''); filas = d.filas || []; draw(); }
+    catch (e) { msg('No se pudo cargar la planilla: ' + e.message, true); }
+  }
+  window.openEntregas = () => { if (!pendientes) cargar(); };
+  // Refresco cada minuto; no interrumpe si hay algo a medio escribir o sin guardar.
+  setInterval(() => {
+    if ($('tabEntregas').hidden || document.hidden || pendientes || borradores.length || body.contains(document.activeElement) || body.querySelector('.mal-inp')) return;
+    cargar();
+  }, 60 * 1000);
+  $('enEst').innerHTML = '<option value="">Todos los estados</option>' + ESTADOS.map(([k, t]) => `<option value="${k}">${t}</option>`).join('');
+  $('enQ').addEventListener('input', draw);
+  $('enTipo').addEventListener('change', draw);
+  $('enEst').addEventListener('change', draw);
+  $('enAdd').onclick = () => {
+    if (!borradores.length) { borradores.push({ key: 'b' + (++sig) }); draw(); }
+    const i = body.querySelector('tr.nueva input'); if (i) i.focus();
+  };
+  // ── Importar la planilla de Excel ──
+  const plano = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const COL = { proyecto: /proyecto/, tipo: /tipo de camara/, serie: /serie/, fEntrega: /p ?\/ ?configurar/, fConfig: /configurada/, camId: /^id camara/, fFiberco: /fiberco/, fInstal: /instalacion/, obs: /observ/ };
+  function aFecha(v){
+    if (v === '' || v == null) return '';
+    if (typeof v === 'number') { const d = XLSX.SSF.parse_date_code(v); return d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : String(v); }
+    const p = String(v).trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/);
+    return p ? `${p[3].length === 2 ? '20' + p[3] : p[3]}-${p[2].padStart(2, '0')}-${p[1].padStart(2, '0')}` : String(v).trim();
+  }
+  $('enImp').onclick = () => $('enFile').click();
+  $('enFile').addEventListener('change', async e => {
+    const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      let sale = null;
+      for (const name of wb.SheetNames) {
+        const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' });
+        const h = aoa.findIndex(r => r.some(c => COL.serie.test(plano(c))) && r.some(c => COL.proyecto.test(plano(c))));
+        if (h < 0) continue;
+        const idx = {}; for (const k of CAMPOS) idx[k] = aoa[h].findIndex(c => COL[k].test(plano(c)));
+        sale = aoa.slice(h + 1).map(r => {
+          const o = {};
+          for (const k of CAMPOS) if (idx[k] >= 0) o[k] = k[0] === 'f' ? aFecha(r[idx[k]]) : String(r[idx[k]]).trim();
+          return o;
+        }).filter(o => Object.values(o).some(Boolean));
+        break;
+      }
+      if (!sale) throw new Error('no encontré las columnas «ID del proyecto» y «Nro de Serie» en ese archivo');
+      if (!sale.length) throw new Error('la planilla no tiene filas con datos');
+      if (!confirm(`La planilla tiene ${sale.length} cámaras con datos. ¿Importarlas? Las que ya están cargadas no se tocan.`)) return;
+      const d = await api('/importar', { filas: sale });
+      await cargar();
+      msg(`Importación lista: ${d.nuevas} nuevas, ${d.yaEstaban} ya estaban` + (d.errores.length ? `, ${d.errores.length} con error (${d.errores.slice(0, 3).join('; ')})` : '') + '.', d.errores.length > 0);
+    } catch (err) { msg('No se pudo importar: ' + err.message, true); }
+  });
+  $('enXls').onclick = () => {
+    const aSerial = s => s ? Math.round(Date.parse(s) / 864e5) + 25569 : '';
+    const rows = visibles(true).reverse().map(f => [f.n, f.proyecto ? Number(f.proyecto) : '', f.tipo || '', f.serie || '', aSerial(f.fEntrega), aSerial(f.fConfig), f.camId || '', aSerial(f.fFiberco), aSerial(f.fInstal), f.obs || '']);
+    const ws = XLSX.utils.aoa_to_sheet([HEAD, ...rows]);
+    rows.forEach((_, i) => [4, 5, 7, 8].forEach(c => { const x = ws[XLSX.utils.encode_cell({ r: i + 1, c })]; if (x && x.t === 'n') x.z = 'dd/mm/yyyy'; }));
+    ws['!cols'] = [6, 14, 16, 16, 16, 16, 12, 16, 16, 40].map(w => ({ wch: w }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Cámaras V');
+    XLSX.writeFile(wb, 'Entrega de camaras para configurar.xlsx');
+  };
+})();
+
 // ── Solapas + mapa del plan Fiberco ──────────────────────────────────────
 // Pin numerado con el orden de trabajo; color del ISP mientras está pendiente,
 // verde cuando la tarea está finalizada (gabinete SÍ y, si lleva, postes SÍ).
@@ -3080,9 +3291,11 @@ setInterval(async () => {
     $('tabTabla').hidden = b.dataset.tab !== 'tabla';
     $('tabConsulta').hidden = b.dataset.tab !== 'consulta';
     $('tabOrden').hidden = b.dataset.tab !== 'orden';
+    $('tabEntregas').hidden = b.dataset.tab !== 'entregas';
+    if (b.dataset.tab === 'entregas' && window.openEntregas) window.openEntregas();
     if (b.dataset.tab === 'orden' && window.openOrdenMap) window.openOrdenMap();
     // En Consulta se usa su propia exportación (Excel / PDF); se oculta la del Control de avance
-    $('exportBtn').style.display = b.dataset.tab === 'consulta' ? 'none' : '';
+    $('exportBtn').style.display = ['consulta', 'entregas'].includes(b.dataset.tab) ? 'none' : '';
     if (b.dataset.tab === 'consulta' && window.openConsulta) window.openConsulta();
     if (mapa) { drawSafe(); setTimeout(() => map && map.invalidateSize(), 50); }
   });

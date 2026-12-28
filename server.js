@@ -284,6 +284,56 @@ function saveChat() {
   fs.writeFileSync(tmp, JSON.stringify(CHAT));
   fs.renameSync(tmp, CHAT_FILE);
 }
+// ─── Entrega de cámaras para configurar (solo Técnica y admin) ───
+// Una fila por cámara: { n, proyecto, tipo, serie, fEntrega, fConfig, camId, fFiberco, fInstal, obs, by, at }
+const ENTREGAS_FILE = process.env.ENTREGAS_FILE || path.join(path.dirname(STATUS_FILE), 'entregas.json');
+const ENTREGAS_LOG  = path.join(path.dirname(ENTREGAS_FILE), 'entregas_log.jsonl');
+const ENT_FECHAS = ['fEntrega', 'fConfig', 'fFiberco', 'fInstal'];
+const ENT_TEXTOS = { proyecto: 10, tipo: 40, serie: 40, camId: 30, obs: 500 };
+const ENT_CAMPOS = [...Object.keys(ENT_TEXTOS), ...ENT_FECHAS];
+const ENTREGAS = (() => {
+  if (!fs.existsSync(ENTREGAS_FILE)) return { seq: 0, filas: [] };
+  try { const e = JSON.parse(fs.readFileSync(ENTREGAS_FILE, 'utf8')); if (e && Array.isArray(e.filas)) return e; } catch {}
+  // Archivo dañado: se guarda aparte para no pisarlo.
+  try { fs.copyFileSync(ENTREGAS_FILE, ENTREGAS_FILE + '.danado-' + Date.now()); } catch {}
+  return { seq: 0, filas: [] };
+})();
+function saveEntregas() {
+  fs.mkdirSync(path.dirname(ENTREGAS_FILE), { recursive: true });
+  const tmp = ENTREGAS_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(ENTREGAS));
+  fs.renameSync(tmp, ENTREGAS_FILE);
+}
+function logEntrega(o) { try { fs.appendFileSync(ENTREGAS_LOG, JSON.stringify({ ts: new Date().toISOString(), ...o }) + '\n'); } catch (e) { console.log('[entregas log]', e.message); } }
+// Devuelve { campos } ya limpios o { error }.
+function limpiarEntrega(src) {
+  const campos = {};
+  for (const k of ENT_CAMPOS) {
+    if (!src || src[k] === undefined) continue;
+    let v = String(src[k] == null ? '' : src[k]).trim();
+    if (ENT_FECHAS.includes(k)) {
+      if (v && (!/^20\d\d-\d\d-\d\d$/.test(v) || isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v)) return { error: 'Fecha inválida: ' + v.slice(0, 20) };
+    } else {
+      if (v.length > ENT_TEXTOS[k]) return { error: 'El texto es demasiado largo (máximo ' + ENT_TEXTOS[k] + ')' };
+      if (k === 'serie' || k === 'camId') v = v.toUpperCase();
+      if (k === 'proyecto' && v && !/^\d{1,6}$/.test(v)) return { error: 'El ID del proyecto tiene que ser un número' };
+    }
+    campos[k] = v;
+  }
+  return { campos };
+}
+// Dos filas no pueden tener el mismo N° de serie ni el mismo ID de cámara.
+function entregaRepetida(campos, n) {
+  for (const [k, nom] of [['serie', 'N° de serie'], ['camId', 'ID de cámara']]) {
+    const r = campos[k] && ENTREGAS.filas.find(f => f.n !== n && f[k] === campos[k]);
+    if (r) return `El ${nom} ${campos[k]} ya está cargado en la fila ${r.n}`;
+  }
+  return '';
+}
+
+// Técnica = perfil técnico sin ISP asignado (un técnico de un ISP no la ve).
+const veEntregas = s => s.isAdmin || (s.isTecnico && !s.isp);
+
 // Etiqueta del perfil para mostrar en el chat (ej. "ISP F2H · Técnico")
 function rolDe(name) {
   const u = DB.users[name]; if (!u) return 'Usuario eliminado';
@@ -1185,7 +1235,7 @@ async function handle(req, res) {
     return redirect(res, '/login');
   }
 
-  if (m === 'GET' && url === '/api/me') return json(res, 200, { user: sess.username, isAdmin: sess.isAdmin, isTecnico: sess.isTecnico, isp: sess.isp, isQA: sess.isQA, ops: sess.ops, verOrden: veOrden(sess.username), email: (DB.users[sess.username] || {}).email || '', mailOn: !!SMTP_HOST });
+  if (m === 'GET' && url === '/api/me') return json(res, 200, { user: sess.username, isAdmin: sess.isAdmin, isTecnico: sess.isTecnico, isp: sess.isp, isQA: sess.isQA, ops: sess.ops, verOrden: veOrden(sess.username), verEntregas: veEntregas(sess), email: (DB.users[sess.username] || {}).email || '', mailOn: !!SMTP_HOST });
   // IDs visibles para un usuario de ISP (null = sin restricción). Se calcula una vez por request.
   let _scope;
   const scope = () => (_scope !== undefined ? _scope : (_scope = sess.isp ? idsForIsp(sess.isp) : null));
@@ -1274,6 +1324,64 @@ async function handle(req, res) {
       c.miembros = c.miembros.filter(n => n !== sess.username);
       sysMsg(`${sess.username} salió de la conversación`);
       saveChat();
+      return json(res, 200, { ok: true });
+    }
+    return json(res, 404, { error: 'No encontrado' });
+  }
+  // ── Entrega de cámaras: la ven y completan Técnica y los admin. Borrar una fila: solo admin.
+  if (url === '/api/entregas' || url.startsWith('/api/entregas/')) {
+    if (!veEntregas(sess)) return json(res, 403, { error: 'Solo Técnica y los administradores' });
+    if (m === 'GET' && url === '/api/entregas') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ filas: ENTREGAS.filas }));
+    }
+    if (m !== 'POST') return json(res, 404, { error: 'No encontrado' });
+    const b = await readJson(req);
+    const by = sess.username, at = new Date().toISOString();
+    if (url === '/api/entregas') {               // alta (sin n) o cambio de campos (con n)
+      const { campos, error } = limpiarEntrega(b.campos);
+      if (error) return json(res, 400, { error });
+      if (!Object.keys(campos).length) return json(res, 400, { error: 'No hay nada para guardar' });
+      const n = b.n == null ? 0 : Number(b.n);
+      let fila = n ? ENTREGAS.filas.find(f => f.n === n) : null;
+      if (n && !fila) return json(res, 404, { error: 'Esa fila ya no existe' });
+      const rep = entregaRepetida(campos, n);
+      if (rep) return json(res, 409, { error: rep });
+      const prev = {};
+      if (fila) for (const k of Object.keys(campos)) prev[k] = fila[k] || '';
+      else {
+        if (!Object.values(campos).some(Boolean)) return json(res, 400, { error: 'La fila está vacía' });
+        fila = { n: ++ENTREGAS.seq }; ENTREGAS.filas.push(fila);
+      }
+      Object.assign(fila, campos, { by, at });
+      saveEntregas();
+      logEntrega({ by, accion: n ? 'cambio' : 'alta', n: fila.n, prev, next: campos });
+      return json(res, 200, { ok: true, fila });
+    }
+    if (url === '/api/entregas/importar') {      // filas de la planilla; no toca las que ya están
+      const filas = Array.isArray(b.filas) ? b.filas.slice(0, 2000) : [];
+      let nuevas = 0, yaEstaban = 0; const errores = [];
+      for (const src of filas) {
+        const { campos, error } = limpiarEntrega(src);
+        const nom = (src && (src.serie || src.camId || src.proyecto)) || 'sin datos';
+        if (error) { errores.push(`${nom}: ${error}`); continue; }
+        if (!Object.values(campos).some(Boolean)) continue;
+        const igual = f => ENT_CAMPOS.every(k => (f[k] || '') === (campos[k] || ''));
+        if (entregaRepetida(campos, 0) || (!campos.serie && !campos.camId && ENTREGAS.filas.some(igual))) { yaEstaban++; continue; }
+        const fila = { n: ++ENTREGAS.seq, ...campos, by, at };
+        ENTREGAS.filas.push(fila); nuevas++;
+        logEntrega({ by, accion: 'importada', n: fila.n, prev: {}, next: campos });
+      }
+      if (nuevas) saveEntregas();
+      return json(res, 200, { ok: true, nuevas, yaEstaban, errores });
+    }
+    if (url === '/api/entregas/borrar') {
+      if (!sess.isAdmin) return json(res, 403, { error: 'Solo un administrador puede borrar una fila' });
+      const i = ENTREGAS.filas.findIndex(f => f.n === Number(b.n));
+      if (i < 0) return json(res, 404, { error: 'Esa fila ya no existe' });
+      const [fila] = ENTREGAS.filas.splice(i, 1);
+      saveEntregas();
+      logEntrega({ by, accion: 'borrada', n: fila.n, prev: fila, next: null });
       return json(res, 200, { ok: true });
     }
     return json(res, 404, { error: 'No encontrado' });
