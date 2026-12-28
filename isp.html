@@ -2802,6 +2802,10 @@ async function bootstrap() {
       const rb = document.querySelector('.ro-banner');
       if (rb) rb.innerHTML = (window.USER_ISP ? '<b>' + window.USER_ISP + '</b> · solo tus puntos. ' : '') + '🛠️ <b>Perfil técnico:</b> podés cambiar <b>Postes, Gabinete, Cooler, Energizado e Instalación de cámara</b>, cargar <b>fotos</b> y <b>observaciones</b> y enviar <b>Cambio de estado</b>. El resto es solo consulta.';
     }
+    if (!$('tabEntregasBtn').hidden && !window.IS_ADMIN) {
+      const rbE = document.querySelector('.ro-banner');
+      if (rbE) rbE.innerHTML += ' 📦 En la solapa <b>Entrega de cámaras</b> podés cargar y completar los datos.';
+    }
     if (xlsxResp.status === 401) { location.href = '/login'; return; }
     if (!xlsxResp.ok) throw new Error('HTTP ' + xlsxResp.status);
     const buf = await xlsxResp.arrayBuffer();
@@ -3046,7 +3050,7 @@ setInterval(async () => {
   window.mostrarSolapaOrden = () => { const b = $('tabOrdenBtn'); if (b) b.hidden = !verIsps().length; };
 })();
 
-// ── Entrega de cámaras para configurar (solo Técnica y admin; el servidor lo valida) ──
+// ── Entrega de cámaras para configurar (admin y usuarios habilitados en Admin → Usuarios; el servidor lo valida) ──
 (function(){
   const CAMPOS = ['proyecto', 'tipo', 'serie', 'fEntrega', 'fConfig', 'camId', 'fFiberco', 'fInstal', 'obs'];
   const HEAD = ['Nro', 'ID seleccionado del proyecto', 'Tipo de Cámara', 'Nro de Serie', 'Fecha de entrega P/configurar', 'Fecha de entrega Configurada', 'ID Camara', 'Fecha de entrega a Fiberco', 'Fecha de Instalación', 'Observaciones'];

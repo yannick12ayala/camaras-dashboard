@@ -331,8 +331,14 @@ function entregaRepetida(campos, n) {
   return '';
 }
 
-// Técnica = perfil técnico sin ISP asignado (un técnico de un ISP no la ve).
-const veEntregas = s => s.isAdmin || (s.isTecnico && !s.isp);
+// Quién ve y completa la solapa: los admin y los tildados en Admin → Usuarios (u.verEntregas).
+// Si nunca se tocó el tilde: los técnicos y tecnicacom. Un usuario limitado a un ISP nunca la ve.
+const veEntregas = name => {
+  const u = DB.users[name]; if (!u) return false;
+  if (u.isAdmin) return true;
+  if (ISP_LIST.includes(u.isp)) return false;
+  return typeof u.verEntregas === 'boolean' ? u.verEntregas : (!!u.isTecnico || name === 'tecnicacom');
+};
 
 // Importa filas de la planilla: agrega las nuevas y, en las que ya están (mismo N° de serie o,
 // si falta, mismo ID de cámara), completa solo los datos vacíos. Nunca pisa ni borra algo cargado.
@@ -1094,7 +1100,7 @@ async function handle(req, res) {
   if (url.startsWith('/api/admin/')) {
     if (!sess || !sess.isAdmin) return json(res, 403, { error: 'Solo el administrador' });
     if (m === 'GET' && url === '/api/admin/users') {
-      const users = Object.keys(DB.users).sort().map(name => ({ user: name, isAdmin: !!DB.users[name].isAdmin, isTecnico: !!DB.users[name].isTecnico, isp: DB.users[name].isp || '', isQA: !!DB.users[name].isQA, ops: DB.users[name].ops || [], verOrden: veOrden(name), email: DB.users[name].email || '', pending: !!DB.users[name].pending, isMain: name === ADMIN_USER }));
+      const users = Object.keys(DB.users).sort().map(name => ({ user: name, isAdmin: !!DB.users[name].isAdmin, isTecnico: !!DB.users[name].isTecnico, isp: DB.users[name].isp || '', isQA: !!DB.users[name].isQA, ops: DB.users[name].ops || [], verOrden: veOrden(name), verEntregas: veEntregas(name), email: DB.users[name].email || '', pending: !!DB.users[name].pending, isMain: name === ADMIN_USER }));
       return json(res, 200, { users });
     }
     // Perfil "Técnico de campo": puede cambiar postes, gabinete, energizado, instalación de cámara,
@@ -1140,6 +1146,16 @@ async function handle(req, res) {
       u.verOrden = !!body.verOrden;
       saveUsers();
       return json(res, 200, { ok: true, user: name, verOrden: u.verOrden });
+    }
+    // Ver y completar la solapa "Entrega de cámaras".
+    if (m === 'POST' && url === '/api/admin/set-ver-entregas') {
+      const body = await readJson(req);
+      const name = norm(body.user);
+      const u = DB.users[name];
+      if (!u) return json(res, 404, { error: 'No existe' });
+      u.verEntregas = !!body.verEntregas;
+      saveUsers();
+      return json(res, 200, { ok: true, user: name, verEntregas: u.verEntregas });
     }
     // ISP donde opera un usuario que ve todo (ej.: auditor que además opera Telviso y Metrotel).
     if (m === 'POST' && url === '/api/admin/set-ops') {
@@ -1269,7 +1285,7 @@ async function handle(req, res) {
     return redirect(res, '/login');
   }
 
-  if (m === 'GET' && url === '/api/me') return json(res, 200, { user: sess.username, isAdmin: sess.isAdmin, isTecnico: sess.isTecnico, isp: sess.isp, isQA: sess.isQA, ops: sess.ops, verOrden: veOrden(sess.username), verEntregas: veEntregas(sess), email: (DB.users[sess.username] || {}).email || '', mailOn: !!SMTP_HOST });
+  if (m === 'GET' && url === '/api/me') return json(res, 200, { user: sess.username, isAdmin: sess.isAdmin, isTecnico: sess.isTecnico, isp: sess.isp, isQA: sess.isQA, ops: sess.ops, verOrden: veOrden(sess.username), verEntregas: veEntregas(sess.username), email: (DB.users[sess.username] || {}).email || '', mailOn: !!SMTP_HOST });
   // IDs visibles para un usuario de ISP (null = sin restricción). Se calcula una vez por request.
   let _scope;
   const scope = () => (_scope !== undefined ? _scope : (_scope = sess.isp ? idsForIsp(sess.isp) : null));
@@ -1364,7 +1380,7 @@ async function handle(req, res) {
   }
   // ── Entrega de cámaras: la ven y completan Técnica y los admin. Borrar una fila: solo admin.
   if (url === '/api/entregas' || url.startsWith('/api/entregas/')) {
-    if (!veEntregas(sess)) return json(res, 403, { error: 'Solo Técnica y los administradores' });
+    if (!veEntregas(sess.username)) return json(res, 403, { error: 'No tenés habilitada la Entrega de cámaras' });
     if (m === 'GET' && url === '/api/entregas') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify({ filas: ENTREGAS.filas }));
