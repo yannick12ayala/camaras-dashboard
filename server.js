@@ -334,6 +334,34 @@ function entregaRepetida(campos, n) {
 // Técnica = perfil técnico sin ISP asignado (un técnico de un ISP no la ve).
 const veEntregas = s => s.isAdmin || (s.isTecnico && !s.isp);
 
+// Importa filas de la planilla: agrega las nuevas y, en las que ya están (mismo N° de serie o,
+// si falta, mismo ID de cámara), completa solo los datos vacíos. Nunca pisa ni borra algo cargado.
+function importarEntregas(lista, by) {
+  const at = new Date().toISOString(), errores = [];
+  let nuevas = 0, completadas = 0, yaEstaban = 0;
+  for (const src of (Array.isArray(lista) ? lista.slice(0, 2000) : [])) {
+    const { campos, error } = limpiarEntrega(src);
+    const nom = (src && (src.serie || src.camId || src.proyecto)) || 'sin datos';
+    if (error) { errores.push(`${nom}: ${error}`); continue; }
+    if (!Object.values(campos).some(Boolean)) continue;
+    const igual = f => ENT_CAMPOS.every(k => (f[k] || '') === (campos[k] || ''));
+    const fila = (campos.serie && ENTREGAS.filas.find(f => f.serie === campos.serie))
+      || (campos.camId && ENTREGAS.filas.find(f => f.camId === campos.camId && (!f.serie || !campos.serie)))
+      || (!campos.serie && !campos.camId && ENTREGAS.filas.find(igual));
+    const next = {};
+    for (const k of Object.keys(campos)) if (campos[k] && !(fila && fila[k])) next[k] = campos[k];
+    if (fila && !Object.keys(next).length) { yaEstaban++; continue; }
+    const rep = entregaRepetida(next, fila ? fila.n : 0);
+    if (rep) { errores.push(`${nom}: ${rep}`); continue; }
+    const f = fila || { n: ++ENTREGAS.seq };
+    Object.assign(f, next, { by, at });
+    if (fila) completadas++; else { ENTREGAS.filas.push(f); nuevas++; }
+    logEntrega({ by, accion: fila ? 'completada' : 'importada', n: f.n, prev: {}, next });
+  }
+  if (nuevas || completadas) saveEntregas();
+  return { ok: true, nuevas, completadas, yaEstaban, errores };
+}
+
 // Etiqueta del perfil para mostrar en el chat (ej. "ISP F2H · Técnico")
 function rolDe(name) {
   const u = DB.users[name]; if (!u) return 'Usuario eliminado';
@@ -852,6 +880,12 @@ async function handle(req, res) {
     } catch (e) { return json(res, 400, { error: String(e) }); }
   }
 
+  // Carga de la planilla de entrega de cámaras desde la PC que sincroniza (misma clave que /api/upload)
+  if (m === 'POST' && url === '/api/entregas/bulk') {
+    if (!UPLOAD_SECRET || req.headers['x-upload-secret'] !== UPLOAD_SECRET) return json(res, 401, { error: 'Unauthorized' });
+    const b = await readJson(req);
+    return json(res, 200, importarEntregas(b.filas, String(b.by || 'planilla Excel').slice(0, 60)));
+  }
   if (m === 'POST' && url === '/api/status/bulk') {
     if (!UPLOAD_SECRET || req.headers['x-upload-secret'] !== UPLOAD_SECRET) return json(res, 401, { error: 'Unauthorized' });
     try {
@@ -1358,23 +1392,7 @@ async function handle(req, res) {
       logEntrega({ by, accion: n ? 'cambio' : 'alta', n: fila.n, prev, next: campos });
       return json(res, 200, { ok: true, fila });
     }
-    if (url === '/api/entregas/importar') {      // filas de la planilla; no toca las que ya están
-      const filas = Array.isArray(b.filas) ? b.filas.slice(0, 2000) : [];
-      let nuevas = 0, yaEstaban = 0; const errores = [];
-      for (const src of filas) {
-        const { campos, error } = limpiarEntrega(src);
-        const nom = (src && (src.serie || src.camId || src.proyecto)) || 'sin datos';
-        if (error) { errores.push(`${nom}: ${error}`); continue; }
-        if (!Object.values(campos).some(Boolean)) continue;
-        const igual = f => ENT_CAMPOS.every(k => (f[k] || '') === (campos[k] || ''));
-        if (entregaRepetida(campos, 0) || (!campos.serie && !campos.camId && ENTREGAS.filas.some(igual))) { yaEstaban++; continue; }
-        const fila = { n: ++ENTREGAS.seq, ...campos, by, at };
-        ENTREGAS.filas.push(fila); nuevas++;
-        logEntrega({ by, accion: 'importada', n: fila.n, prev: {}, next: campos });
-      }
-      if (nuevas) saveEntregas();
-      return json(res, 200, { ok: true, nuevas, yaEstaban, errores });
-    }
+    if (url === '/api/entregas/importar') return json(res, 200, importarEntregas(b.filas, by));
     if (url === '/api/entregas/borrar') {
       if (!sess.isAdmin) return json(res, 403, { error: 'Solo un administrador puede borrar una fila' });
       const i = ENTREGAS.filas.findIndex(f => f.n === Number(b.n));

@@ -793,7 +793,7 @@ td.num-servicio, td.cantidad-mb, td.id-dispositivo, td.observacion-col, td.notif
     <div class="pm-bar">
       <div class="pm-group">
         <button class="pm-btn ch-primary" id="enAdd" type="button">+ Agregar cámara</button>
-        <button class="pm-btn" id="enImp" type="button" title="Cargar las filas de la planilla de Excel. Las que ya están no se tocan.">⬆ Importar planilla</button>
+        <button class="pm-btn" id="enImp" type="button" title="Cargar las filas de la planilla de Excel. En las que ya están solo se completan los datos vacíos.">⬆ Importar planilla</button>
         <button class="pm-btn pm-xls" id="enXls" type="button" title="Descargar las filas que se ven con los filtros actuales">⬇ Excel</button>
         <input type="file" id="enFile" accept=".xlsx,.xls" hidden>
       </div>
@@ -3192,10 +3192,10 @@ setInterval(async () => {
       }
       if (!sale) throw new Error('no encontré las columnas «ID del proyecto» y «Nro de Serie» en ese archivo');
       if (!sale.length) throw new Error('la planilla no tiene filas con datos');
-      if (!confirm(`La planilla tiene ${sale.length} cámaras con datos. ¿Importarlas? Las que ya están cargadas no se tocan.`)) return;
+      if (!confirm(`La planilla tiene ${sale.length} cámaras con datos. ¿Importarlas? En las que ya están cargadas solo se completan los datos vacíos.`)) return;
       const d = await api('/importar', { filas: sale });
       await cargar();
-      msg(`Importación lista: ${d.nuevas} nuevas, ${d.yaEstaban} ya estaban` + (d.errores.length ? `, ${d.errores.length} con error (${d.errores.slice(0, 3).join('; ')})` : '') + '.', d.errores.length > 0);
+      msg(`Importación lista: ${d.nuevas} nuevas, ${d.completadas} completadas, ${d.yaEstaban} sin cambios` + (d.errores.length ? `, ${d.errores.length} con error (${d.errores.slice(0, 3).join('; ')})` : '') + '.', d.errores.length > 0);
     } catch (err) { msg('No se pudo importar: ' + err.message, true); }
   });
   $('enXls').onclick = () => {
