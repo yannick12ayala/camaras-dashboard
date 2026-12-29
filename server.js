@@ -456,6 +456,13 @@ function maskStatusesForIsp(obj) {
   return out;
 }
 
+// Corrección de ubicación "lat, lon" (decimal, dentro de la zona de Pilar) que manda sobre el Excel; '' = quitar.
+function coordsValidas(value) {
+  if (value === '') return true;
+  const m = value.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  return !!m && +m[1] > -35.5 && +m[1] < -33.5 && +m[2] > -60 && +m[2] < -58;
+}
+
 function saveStatuses(obj) {
   fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
   const tmp = STATUS_FILE + '.tmp';
@@ -713,6 +720,7 @@ async function notifyChangesSummary({ id, cam, by, entries }) {
     cooler:            'Cooler',
     gabineteEnergizado:'Energizado',
     numServicio:       'N° de servicio',
+    coords:            'Ubicación',
     cantidadMB:        'Cantidad de MB',
     idDispositivo:     'ID Dispositivo',
     qaEstado:          'QA',
@@ -917,11 +925,7 @@ async function handle(req, res) {
         const id = String((it && it.id) || '').trim();
         const field = String((it && it.field) || '');
         const value = it && it.value != null ? String(it.value) : '';
-        // coords: corrección de ubicación "lat, lon" (decimal, dentro de la zona de Pilar) que manda sobre el Excel; '' = quitar.
-        const coordsOk = field === 'coords' && (value === '' || (() => {
-          const m2 = value.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
-          return !!m2 && +m2[1] > -35.5 && +m2[1] < -33.5 && +m2[2] > -60 && +m2[2] < -58;
-        })());
+        const coordsOk = field === 'coords' && coordsValidas(value);
         // gabNum: corrección del N° de gabinete que manda sobre el Excel; '' = quitar.
         const gabNumOk = field === 'gabNum' && /^[0-9]{0,6}$/.test(value);
         if (!/^\d{4}$/.test(id) || !(coordsOk || gabNumOk || (allowed[field] && allowed[field].includes(value)))) { rejected.push({ id, field, value }); continue; }
@@ -1509,7 +1513,11 @@ async function handle(req, res) {
     closed.ordenIsp = ['', ...Array.from({ length: 200 }, (_, i) => String(i + 1))];
     closed.upgrade = ['si', ''];
     closed.reasignar = ['si', ''];
-    if (closed[field]) {
+    if (field === 'coords') {   // mover un punto en el mapa del Dashboard: solo admin
+      if (!sess.isAdmin) return json(res, 403, { error: 'Solo un administrador puede mover los puntos' });
+      if (!/^\d{4}$/.test(id)) return json(res, 400, { error: 'ID inválido' });
+      if (!coordsValidas(value)) return json(res, 400, { error: 'La ubicación queda fuera de la zona de Pilar' });
+    } else if (closed[field]) {
       if (!closed[field].includes(value)) return json(res, 400, { error: 'valor no permitido para ' + field });
     } else if (field in freeText) {
       if (typeof value !== 'string') return json(res, 400, { error: 'value debe ser string' });

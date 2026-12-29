@@ -282,6 +282,17 @@
   .map-filter-btn.ok.active     { background: #22d3ee; }
   .map-filter-btn.nocon.active  { background: #8b90a7; }
   .map-filter-btn.nogab.active  { background: #a78bfa; }
+  .map-edit-btn { margin-left: auto; border-color: #f5a623; color: #f5a623; }
+  .map-edit-btn.active { background: #f5a623; }
+  .map-edit-btn[hidden] { display: none; }
+  .map-edit-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; padding: 9px 14px;
+    border: 1px solid rgba(245,166,35,0.45); border-radius: 8px; background: rgba(245,166,35,0.10); font-size: 12.5px; color: var(--text); }
+  .map-edit-bar[hidden] { display: none; }
+  .map-edit-bar .err { color: #ff6b6b; }
+  .map-edit-bar button { margin-left: auto; font: 600 12px var(--font); padding: 5px 12px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--border2); background: var(--surface2); color: var(--text); }
+  .map-editing #mapContainer { border-color: #f5a623; box-shadow: 0 0 0 2px rgba(245,166,35,0.35); }
+  .map-editing .leaflet-marker-icon { cursor: move; }
   .leaflet-popup-content-wrapper {
     background: #181c27 !important;
     border: 1px solid rgba(255,255,255,0.12) !important;
@@ -501,7 +512,10 @@
   fetch('/api/me').then(r=>r.ok?r.json():null).then(d=>{
     if(!d)return;
     document.getElementById('meUser').textContent = '👤 ' + d.user;
-    if(d.isAdmin) document.getElementById('adminLink').hidden = false;
+    if(d.isAdmin) {
+      document.getElementById('adminLink').hidden = false;
+      document.getElementById('mapEditBtn').hidden = false;
+    }
     // Usuario de un ISP: el servidor ya manda solo sus puntos. Dejamos fijo su ISP
     // (con el sub-filtro de lotes) y ocultamos los botones de los otros ISP.
     if(d.isp){
@@ -670,6 +684,11 @@
       <button class="map-filter-btn ok"   onclick="filterMap('ok',this)">Con conectividad</button>
       <button class="map-filter-btn nocon" onclick="filterMap('nocon',this)">Sin conectividad</button>
       <button class="map-filter-btn nogab" onclick="filterMap('nogab',this)">No llevan gabinete</button>
+      <button class="map-filter-btn map-edit-btn" id="mapEditBtn" onclick="toggleMapEdit()" hidden>✥ Mover puntos</button>
+    </div>
+    <div class="map-edit-bar" id="mapEditBar" hidden>
+      <span id="mapEditMsg" role="status"></span>
+      <button id="mapUndoBtn" onclick="undoMapMove()" hidden>Deshacer</button>
     </div>
     <div id="mapContainer"></div>
     <div class="map-legend">
@@ -1706,7 +1725,15 @@ function buildPopup(cam) {
     Ver en Google Earth (KMZ 3D)
   </a>`;
 
-  return `<div class="popup-title">📍 ${cam.direccion}</div>${rows}${pdfBtn}${mapsBtn}${earthBtn}`;
+  // Con "Mover puntos" activo: coordenada actual y, si el punto fue corregido, volver a la del Excel.
+  let editInfo = '';
+  if (window.MAP_EDIT) {
+    const st = (window.SERVER_STATUS || {})[cam.id];
+    editInfo = `<div class="popup-row"><span class="label">Coord.</span><span class="value" style="max-width:none">${lat}, ${lon}</span></div>`;
+    if (st && st.coords && st.coords.value) editInfo += `<button type="button" class="popup-pdf-btn" onclick="resetMapPoint('${cam.id}')">Volver a la ubicación del Excel</button>`;
+  }
+
+  return `<div class="popup-title">📍 ${cam.direccion}</div>${rows}${editInfo}${pdfBtn}${mapsBtn}${earthBtn}`;
 }
 
 function initMap(cameras) {
@@ -1734,8 +1761,11 @@ function initMap(cameras) {
     const icon = cat ? makeCategoryIcon(getMarkerColor(cam))
                : (cam.lpr > 0 ? makeLprIcon(getMarkerColor(cam)) : makeSVGIcon(getMarkerColor(cam)));
     const marker = L.marker([cam.lat, cam.lon], { icon })
-      .bindPopup(buildPopup(cam), { maxWidth: 280 });
+      .bindPopup(() => buildPopup(cam), { maxWidth: 280 });
     marker.camData = cam;
+    marker.on('dragstart', () => { window.MAP_DRAGGING = true; });
+    marker.on('dragend', () => { window.MAP_DRAGGING = false; saveMapMove(marker); });
+    marker.on('add', () => setMarkerEdit(marker));   // al filtrar, Leaflet vuelve a crear el arrastre
     marker.addTo(mapInstance);
     allMarkers.push(marker);
   });
@@ -1759,9 +1789,103 @@ function initMap(cameras) {
   }
 }
 
+// ── Mover puntos (solo admin) ──
+// Al soltar un punto se guarda solo como corrección de ubicación (campo "coords"), que manda sobre
+// el Excel en todo el portal. "Deshacer" vuelve atrás los movimientos de esta sesión, de a uno.
+window.MAP_EDIT = false;
+const mapMoves = [];   // { id, prev: valor anterior de la corrección ('' = Excel), lat, lon }
+function setMarkerEdit(m) {
+  if (!m.dragging) return;
+  if (window.MAP_EDIT) {
+    m.dragging.enable();
+    const t = document.createElement('span');
+    t.textContent = m.camData.id + ' · ' + m.camData.direccion;
+    m.bindTooltip(t, { direction: 'right' });
+  } else { m.dragging.disable(); m.unbindTooltip(); }
+}
+function mapEditMsg(text, isErr) {
+  const el = document.getElementById('mapEditMsg');
+  el.textContent = text; el.classList.toggle('err', !!isErr);
+  document.getElementById('mapUndoBtn').hidden = !mapMoves.length;
+}
+function toggleMapEdit() {
+  if (!window.MAP_EDIT && !(window.ALL_ROWS && window.ALL_ROWS.length)) return;   // todavía con los datos fijos
+  window.MAP_EDIT = !window.MAP_EDIT;
+  mapMoves.length = 0;
+  const btn = document.getElementById('mapEditBtn');
+  btn.classList.toggle('active', window.MAP_EDIT);
+  btn.textContent = window.MAP_EDIT ? '✓ Terminar' : '✥ Mover puntos';
+  document.getElementById('mapSection').classList.toggle('map-editing', window.MAP_EDIT);
+  document.getElementById('mapEditBar').hidden = !window.MAP_EDIT;
+  mapInstance.closePopup();
+  allMarkers.forEach(setMarkerEdit);
+  mapEditMsg('Arrastrá un punto hasta su lugar: al soltarlo se guarda solo. Acercá el mapa para ubicarlo mejor.');
+}
+async function postCoords(id, value) {
+  const r = await fetch('/api/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, field: 'coords', value }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+  const all = window.SERVER_STATUS = window.SERVER_STATUS || {};
+  all[id] = all[id] || {};
+  all[id].coords = { value };
+  return d.prev || '';
+}
+// Si el mapa se redibujó mientras se guardaba, el marcador vigente es otro: se busca por ID.
+function placeMarker(id, lat, lon) {
+  const m = allMarkers.find(x => x.camData.id === id);
+  if (!m) return;
+  m.camData.lat = lat; m.camData.lon = lon;
+  m.setLatLng([lat, lon]);
+}
+async function saveMapMove(marker) {
+  const cam = marker.camData, id = cam.id, old = L.latLng(cam.lat, cam.lon);
+  const p = marker.getLatLng(), lat = +p.lat.toFixed(6), lon = +p.lng.toFixed(6);
+  // Después del clic que sigue al soltar: si se desactiva antes, Leaflet lo toma como clic y abre la ficha.
+  setTimeout(() => { if (saving && marker.dragging) marker.dragging.disable(); }, 0);
+  let saving = true;
+  mapEditMsg('Guardando ' + id + '…');
+  try {
+    const prev = await postCoords(id, lat.toFixed(6) + ', ' + lon.toFixed(6));
+    placeMarker(id, lat, lon);
+    mapMoves.push({ id, prev, lat: old.lat, lon: old.lng });
+    mapEditMsg('✓ ' + id + ' · ' + cam.direccion + ': guardado a ' + Math.round(old.distanceTo([lat, lon])) + ' m de donde estaba (' + lat.toFixed(6) + ', ' + lon.toFixed(6) + ').');
+  } catch (e) {
+    placeMarker(id, old.lat, old.lng);
+    mapEditMsg('No se guardó ' + id + ', volvió a su lugar: ' + e.message, true);
+  }
+  saving = false;
+  setMarkerEdit(marker);
+}
+async function undoMapMove() {
+  const mv = mapMoves[mapMoves.length - 1];
+  const btn = document.getElementById('mapUndoBtn');
+  if (!mv || btn.disabled) return;
+  btn.disabled = true;
+  try {
+    await postCoords(mv.id, mv.prev);
+    mapMoves.splice(mapMoves.indexOf(mv), 1);
+    placeMarker(mv.id, mv.lat, mv.lon);
+    mapEditMsg('↩ ' + mv.id + ' volvió a donde estaba.');
+  } catch (e) { mapEditMsg('No se pudo deshacer: ' + e.message, true); }
+  btn.disabled = false;
+}
+async function resetMapPoint(id) {
+  const m = allMarkers.find(x => x.camData.id === id);
+  if (!m) return;
+  const { lat, lon } = m.camData;
+  mapInstance.closePopup();
+  try {
+    const prev = await postCoords(id, '');
+    mapMoves.push({ id, prev, lat, lon });
+    destroyCharts();
+    processRows(window.ALL_ROWS);   // recalcula la posición original desde el Excel
+    mapEditMsg('↩ ' + id + ' volvió a la ubicación del Excel.');
+  } catch (e) { mapEditMsg('No se pudo cambiar ' + id + ': ' + e.message, true); }
+}
+
 function filterMap(type, btn) {
   window.MAP_FILTER = type;
-  document.querySelectorAll('.map-filter-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.map-filter-btn:not(.map-edit-btn)').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   allMarkers.forEach(m => {
     const cam = m.camData;
@@ -1875,7 +1999,7 @@ function updateMapFromRows(dataRows, keys) {
   });
   const conMap = cams.filter(c => c.conectividad === 1).length;
   console.log('Cams con conectividad en mapa:', conMap, 'de', cams.length);
-  if (cams.length > 0) initMap(cams);
+  if (cams.length > 0 && !window.MAP_DRAGGING) initMap(cams);
 }
 
 // Boot map immediately with static data
@@ -1945,6 +2069,7 @@ loadData();
 let _autoRefreshing = false;
 setInterval(async () => {
   if (_autoRefreshing || document.hidden) return;
+  if (window.MAP_EDIT) return;   // no redibujar el mapa mientras se mueven puntos
   if (document.querySelector('.leaflet-popup')) return;
   if (document.querySelector('tr.prob-history-row')) return;
   _autoRefreshing = true;
