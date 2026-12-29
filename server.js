@@ -456,6 +456,30 @@ function maskStatusesForIsp(obj) {
   return out;
 }
 
+// Gabinetes instalados, en orden de instalación: [{ id, at, vandalizado }].
+// La fecha es la última vez que pasó de "no instalado" a "instalado" según el historial: que lo
+// vandalicen y lo reparen no la cambia. Sin historial del punto se usa la fecha del estado actual.
+function gabinetesInstalados() {
+  const all = loadStatuses(), desde = {};
+  let lineas = [];
+  try { lineas = fs.readFileSync(STATUS_LOG, 'utf8').split('\n'); } catch {}
+  for (const l of lineas) {
+    if (!l.includes('"gabineteEstado"')) continue;
+    let e; try { e = JSON.parse(l); } catch { continue; }
+    if (e.field !== 'gabineteEstado') continue;
+    if (e.next === 'si') desde[e.id] = desde[e.id] || e.ts;
+    else if (e.next !== 'vandalizado') delete desde[e.id];
+  }
+  const out = [];
+  for (const id of Object.keys(all)) {
+    const g = all[id].gabineteEstado, v = g && g.value;
+    if (v !== 'si' && !(v === 'vandalizado' && desde[id])) continue;
+    if (all[id].sinGabinete && all[id].sinGabinete.value === 'si') continue;
+    out.push({ id, at: desde[id] || g.at || '', vandalizado: v === 'vandalizado' });
+  }
+  return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : 1));
+}
+
 // Corrección de ubicación "lat, lon" (decimal, dentro de la zona de Pilar) que manda sobre el Excel; '' = quitar.
 function coordsValidas(value) {
   if (value === '') return true;
@@ -1679,6 +1703,11 @@ async function handle(req, res) {
     return json(res, 200, { ok: true, notified: entries.length, at: nowIso });
   }
   // Historial (últimas N entradas del log)
+  if (m === 'GET' && url === '/api/gabinetes/instalados') {
+    const lista = gabinetesInstalados();
+    return json(res, 200, scope() ? lista.filter(g => scope().has(g.id)) : lista);
+  }
+
   if (m === 'GET' && url === '/api/status/log') {
     try {
       if (!fs.existsSync(STATUS_LOG)) return json(res, 200, []);

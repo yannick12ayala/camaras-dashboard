@@ -443,6 +443,14 @@
   .prob-table tr:last-child td { border-bottom:none; }
   .prob-table tr.prob-activo td { background:rgba(239,68,68,0.06); }
   .prob-table tr.prob-resuelto td { background:rgba(34,197,94,0.06); }
+  .gab-bar { display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0; }
+  .gab-bar select { font:500 13px var(--font);background:var(--surface2);color:var(--text);border:1px solid var(--border2);border-radius:8px;padding:8px 10px;max-width:100%; }
+  .gab-bar .isp-filter-btn:disabled { opacity:.35;cursor:default; }
+  #gabExcel { margin-left:auto; }
+  .gab-resumen { font-size:13px;color:var(--text2);margin-bottom:10px; } .gab-resumen b { color:var(--text); }
+  .gab-wrap { max-height:420px; }
+  .gab-n { font-family:var(--mono);font-weight:600;color:#9b8afb; }
+  .gab-grupo td { background:var(--surface2);font-weight:600; }
   .prob-id { font-family:'DM Mono',monospace;font-weight:600;font-size:11px; }
   .prob-id.activo { color:#ef4444; } .prob-id.resuelto { color:#22c55e; }
   .prob-badge { display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:20px;font-size:10px;font-weight:700; }
@@ -666,6 +674,27 @@
     <div id="avanceInstGrid" class="donuts-grid"></div>
   </div>
 
+  <!-- GABINETES INSTALADOS por día / semana / mes, en orden de instalación -->
+  <div class="section-label">Orden de instalación de gabinetes</div>
+  <div class="chart-card">
+    <div class="chart-title">Gabinetes instalados por día, semana o mes</div>
+    <div class="chart-subtitle">Del primero al último, según la fecha y hora en que se marcaron «instalado» en Control de avance</div>
+    <div class="gab-bar">
+      <button class="isp-filter-btn" data-gab-modo="dia">Día</button>
+      <button class="isp-filter-btn" data-gab-modo="semana">Semana</button>
+      <button class="isp-filter-btn" data-gab-modo="mes">Mes</button>
+      <button class="isp-filter-btn" id="gabAnt" aria-label="Período anterior" title="Período anterior">‹</button>
+      <select id="gabPeriodo" aria-label="Período"></select>
+      <button class="isp-filter-btn" id="gabSig" aria-label="Período siguiente" title="Período siguiente">›</button>
+      <button class="isp-filter-btn" id="gabExcel">Descargar Excel</button>
+    </div>
+    <div class="gab-resumen" id="gabResumen"></div>
+    <div class="prob-table-wrap gab-wrap"><table class="prob-table">
+      <thead><tr><th>Orden</th><th>Fecha y hora</th><th>ID</th><th>Dirección</th><th>Localidad</th><th>ISP</th><th>Lote</th><th>N° gabinete</th><th>N° en el total</th></tr></thead>
+      <tbody id="gabBody"></tbody>
+    </table></div>
+  </div>
+
   <!-- RELEVAMIENTO (oculto por pedido; los IDs quedan como spans hidden para
        que las funciones JS que los referencian no rompan) -->
   <div hidden>
@@ -838,11 +867,13 @@ async function loadData(opts) {
     // solo texto visible; los links de OneDrive los da /api/hyperlinks) y los
     // estados persistentes del portal ISP (para "Incidentes de conectividad").
     try {
-      const [hr, sr, lr] = await Promise.all([
+      const [hr, sr, lr, gr] = await Promise.all([
         fetch('/api/hyperlinks',  { cache: 'no-store' }),
         fetch('/api/status',       { cache: 'no-store' }),
         fetch('/api/status/log?field=estadoConect', { cache: 'no-store' }),
+        fetch('/api/gabinetes/instalados', { cache: 'no-store' }),
       ]);
+      window.GAB_INST      = gr && gr.ok ? await gr.json() : [];
       window.PDF_LINKS     = hr && hr.ok ? await hr.json() : {};
       window.SERVER_STATUS = sr && sr.ok ? await sr.json() : {};
       const log            = lr && lr.ok ? await lr.json() : [];
@@ -927,7 +958,7 @@ function processRows(rows) {
     }
   }
   if (!activeIsp || activeIsp === '__ALL__' || activeIsp === '__QA__') renderLoteFilter(null);
-  if (!dataRows.length) return;
+  if (!dataRows.length) { window._GAB_FILAS = []; renderGabInst(); return; }
 
   // DEBUG - mostrar headers y valor conectividad del primer row
   const allKeys = Object.keys(dataRows[0]);
@@ -1118,6 +1149,17 @@ function processRows(rows) {
              posTot, posOk: stEq(r, 'postes', 'si') ? posTot : 0, posPuntos: posTot ? 1 : 0 };
   });
   renderPlanFiberco();
+
+  // Orden de instalación de gabinetes (respeta el filtro de ISP y lote de arriba).
+  const filaPorId = new Map(dataRows.map(r => [idOf(r), r]));
+  const kNumGab = findCol(keys, 'Numero de gabinete', 'Número de gabinete');
+  const txt = v => (v === 0 || v == null || String(v) === 'nan') ? '' : String(v).trim();
+  window._GAB_FILAS = (window.GAB_INST || []).map((g, i) => ({ ...g, total: i + 1 })).filter(g => g.at && filaPorId.has(g.id)).map(g => {
+    const r = filaPorId.get(g.id), st = SS[g.id] || {};
+    return { ...g, dir: txt(r[k.direccion]), loc: txt(r[k.localidad]), isp: ispResolved(r) || '',
+             lote: (st.lote && st.lote.value) || '', num: (st.gabNum && st.gabNum.value) || txt(kNumGab ? r[kNumGab] : '') };
+  });
+  renderGabInst();
 
   // UPGRADE: puntos donde el ISP disponible en el lugar mejora el enlace (marcados con upgrade='si').
   const upg = {};
@@ -2146,6 +2188,98 @@ function renderPlanFiberco() {
   if (!nombre['SIN ISP']) nombre['SIN ISP'] = 'Sin ISP';
   box.innerHTML = isps.map(i => tarjeta(nombre[i] || i, plan[i])).join('') + (isps.length > 1 ? tarjeta(todoProyecto ? 'Total proyecto' : 'Total plan', tot, 'total') : '');
 }
+
+// ── Orden de instalación de gabinetes por día / semana / mes ──
+const GAB = { modo: 'semana', periodo: null };   // periodo null = el último con instalaciones; '__ALL__' = todos
+const gabDia = iso => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });  // aaaa-mm-dd
+function gabClave(iso, modo) {
+  const d = gabDia(iso);
+  if (modo === 'dia') return d;
+  if (modo === 'mes') return d.slice(0, 7);
+  const f = new Date(d + 'T12:00:00Z');
+  f.setUTCDate(f.getUTCDate() - (f.getUTCDay() + 6) % 7);   // lunes de esa semana
+  return f.toISOString().slice(0, 10);
+}
+function gabNombre(clave, modo) {
+  const f = new Date((modo === 'mes' ? clave + '-01' : clave) + 'T12:00:00Z');
+  const s = (d, o) => d.toLocaleDateString('es-AR', { timeZone: 'UTC', ...o });
+  const fecha = { day: '2-digit', month: '2-digit', year: 'numeric' };
+  let t;
+  if (modo === 'mes') t = s(f, { month: 'long', year: 'numeric' });
+  else if (modo === 'dia') t = s(f, { weekday: 'long' }) + ' ' + s(f, fecha);
+  else { const h = new Date(f); h.setUTCDate(h.getUTCDate() + 6); t = 'Semana del ' + s(f, { day: '2-digit', month: '2-digit' }) + ' al ' + s(h, fecha); }
+  return t[0].toUpperCase() + t.slice(1);
+}
+// Grupos con instalaciones, del más viejo al más nuevo; adentro, en orden de instalación.
+function gabGrupos() {
+  const m = new Map();
+  (window._GAB_FILAS || []).forEach(g => {
+    const c = gabClave(g.at, GAB.modo);
+    if (!m.has(c)) m.set(c, []);
+    m.get(c).push(g);
+  });
+  return [...m].map(([clave, filas]) => ({ clave, filas, nombre: gabNombre(clave, GAB.modo) }));
+}
+function gabElegidos(grupos) {
+  if (GAB.periodo === '__ALL__') return grupos;
+  const g = grupos.find(x => x.clave === GAB.periodo);
+  if (g) return [g];
+  return GAB.periodo === null ? grupos.slice(-1) : [];
+}
+const gabHora = iso => new Date(iso).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+function renderGabInst() {
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const $ = id => document.getElementById(id);
+  const grupos = gabGrupos();
+  // Si el período elegido no tiene gabinetes con el filtro de ISP actual, se muestra el último que sí.
+  if (GAB.periodo && GAB.periodo !== '__ALL__' && !grupos.some(g => g.clave === GAB.periodo)) GAB.periodo = null;
+  const ver = gabElegidos(grupos);
+  const actual = GAB.periodo === '__ALL__' ? '__ALL__' : (ver[0] ? ver[0].clave : '');
+  document.querySelectorAll('[data-gab-modo]').forEach(b => b.classList.toggle('active', b.dataset.gabModo === GAB.modo));
+  const total = grupos.reduce((s, g) => s + g.filas.length, 0);
+  const ops = `<option value="__ALL__">Todas las fechas (${total})</option>` +
+    [...grupos].reverse().map(g => `<option value="${g.clave}">${g.nombre} (${g.filas.length})</option>`).join('');
+  const sel = $('gabPeriodo');
+  if (sel._ops !== ops) { sel.innerHTML = ops; sel._ops = ops; }
+  sel.value = actual;
+  const i = grupos.findIndex(g => g.clave === actual);
+  $('gabAnt').disabled = i <= 0;
+  $('gabSig').disabled = i < 0 || i >= grupos.length - 1;
+  $('gabExcel').disabled = !total;
+  const filas = ver.flatMap(g => g.filas);
+  const porIsp = {};
+  filas.forEach(f => { const n = f.isp || 'Sin ISP'; porIsp[n] = (porIsp[n] || 0) + 1; });
+  $('gabResumen').innerHTML = filas.length
+    ? `<b>${filas.length}</b> ${filas.length === 1 ? 'gabinete instalado' : 'gabinetes instalados'} · ` + Object.entries(porIsp).sort((a, b) => b[1] - a[1]).map(([n, c]) => `${esc(n)}: <b>${c}</b>`).join(' · ')
+    : '';
+  const fila = (f, n) => `<tr><td class="gab-n">${n}</td><td style="white-space:nowrap">${gabHora(f.at)}</td><td class="prob-id">${esc(f.id)}</td><td>${esc(f.dir)}${f.vandalizado ? ' <span class="popup-badge badge-warn">Vandalizado</span>' : ''}</td>
+    <td>${esc(f.loc)}</td><td>${esc(f.isp || '—')}</td><td style="white-space:nowrap">${esc(f.lote || '—')}</td><td>${esc(f.num || '—')}</td><td>${f.total}</td></tr>`;
+  $('gabBody').innerHTML = ver.map(g =>
+    (GAB.periodo === '__ALL__' ? `<tr class="gab-grupo"><td colspan="9">${g.nombre} · ${g.filas.length}</td></tr>` : '') + g.filas.map((f, n) => fila(f, n + 1)).join('')
+  ).join('') || '<tr><td colspan="9" style="text-align:center;color:var(--text3);padding:20px">No hay gabinetes instalados con este filtro.</td></tr>';
+}
+document.querySelectorAll('[data-gab-modo]').forEach(b => b.addEventListener('click', () => {
+  // Al cambiar de vista se queda en la misma fecha (el último gabinete de lo que se estaba viendo).
+  const ver = GAB.periodo && GAB.periodo !== '__ALL__' ? gabElegidos(gabGrupos()) : [];
+  GAB.modo = b.dataset.gabModo;
+  if (ver.length) GAB.periodo = gabClave(ver[0].filas[ver[0].filas.length - 1].at, GAB.modo);
+  renderGabInst();
+}));
+document.getElementById('gabPeriodo').addEventListener('change', e => { GAB.periodo = e.target.value; renderGabInst(); });
+[['gabAnt', -1], ['gabSig', 1]].forEach(([id, paso]) => document.getElementById(id).addEventListener('click', () => {
+  const grupos = gabGrupos(), g = grupos[grupos.findIndex(x => x.clave === document.getElementById('gabPeriodo').value) + paso];
+  if (g) { GAB.periodo = g.clave; renderGabInst(); }
+}));
+document.getElementById('gabExcel').addEventListener('click', () => {
+  const ver = gabElegidos(gabGrupos());
+  const filas = [['Período', 'Orden', 'Fecha y hora', 'ID', 'Dirección', 'Localidad', 'ISP', 'Lote', 'N° gabinete', 'N° en el total', 'Estado']];
+  ver.forEach(g => g.filas.forEach((f, n) => filas.push([g.nombre, n + 1, gabHora(f.at), f.id, f.dir, f.loc, f.isp || 'Sin ISP', f.lote, f.num, f.total, f.vandalizado ? 'Vandalizado' : 'Instalado'])));
+  const ws = XLSX.utils.aoa_to_sheet(filas), wb = XLSX.utils.book_new();
+  ws['!cols'] = [32, 7, 18, 7, 36, 18, 11, 9, 12, 13, 12].map(wch => ({ wch }));
+  ws['!autofilter'] = { ref: ws['!ref'] };
+  XLSX.utils.book_append_sheet(wb, ws, 'Gabinetes');
+  XLSX.writeFile(wb, 'Gabinetes instalados' + (ver.length === 1 ? ' - ' + ver[0].nombre.replace(/\//g, '-') : '') + '.xlsx');
+});
 
 // Tarjetas UPGRADE por ISP (mismo estilo que el plan Fiberco).
 function renderUpgrade(upg) {
